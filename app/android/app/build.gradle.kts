@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val sharedAssets = layout.buildDirectory.dir("generated/sharedAssets")
+val copySharedAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("../../assets/offline.html"))
+    into(sharedAssets)
+}
+tasks.named("preBuild") { dependsOn(copySharedAssets) }
+
 android {
     namespace = "com.nunesnetwork.tflix"
     compileSdk = 35
@@ -13,8 +20,8 @@ android {
         targetSdk = 35
         // App version: bump BOTH on every release — versionName is what users
         // see; versionCode must strictly increase for Android to accept an update.
-        versionCode = 5
-        versionName = "1.2.2"
+        versionCode = 6
+        versionName = "1.2.3"
     }
 
     buildTypes {
@@ -34,6 +41,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // The offline page all the apps share (the repo's assets/offline.html),
+    // copied in at build time next to the app's own assets.
+    sourceSets["main"].assets.srcDir(sharedAssets)
 
     // Name the APKs like the Windows installer artifacts:
     //   release → tflix-android.<version>.apk

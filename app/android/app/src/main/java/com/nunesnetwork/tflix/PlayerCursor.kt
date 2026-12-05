@@ -7,6 +7,7 @@
    and the app sends real touches wherever it points — that works on
    any player, for any button.
 
+     A stream page opens            highlight the player, turn it on
      OK on the highlighted player   turn the cursor on
      OK on a server card            pick that server, then turn it on
      Arrows                         move it (hold to go faster)
@@ -64,6 +65,8 @@ class PlayerCursor(
         const val TAP_MS = 50L
         const val HINT_MS = 5000L
         const val AFTER_SERVER_PICK_MS = 250L
+        const val READY_CHECK_MS = 250L      // a new stream page: how often to check it's laid out
+        const val MAX_READY_CHECKS = 16      // ~4 s, then go ahead anyway
         const val CLICKABLE_SCALE = 0.12f
         const val PLAIN_RED = 0xFF8E0B13.toInt()
         const val CLICKABLE_RED = 0xFFFF3B47.toInt()
@@ -72,6 +75,8 @@ class PlayerCursor(
         const val HIGHLIGHTED_PLAYER = ".player-wrap.kf"
         const val HIGHLIGHTED_SERVER = ".server-card.kf"
         const val PLAYER = "#player-wrap"
+        // Set on a stream page once its cursor came on by itself (or the remote got there first)
+        const val AUTO_DONE = "__tflixAutoCursorDone"
     }
 
     private val density = resources.displayMetrics.density
@@ -80,7 +85,7 @@ class PlayerCursor(
     private val cursorBounds = RectF()   // where the cursor may go, in window pixels
     private var cursorX = 0f
     private var cursorY = 0f
-    private var fullscreen = false
+    private var fullscreenView: View? = null   // the player's fullscreen, while it's on
 
     var active = false
         private set
@@ -184,7 +189,12 @@ class PlayerCursor(
         hint.animate().alpha(0f).setDuration(300).withEndAction { hint.visibility = GONE }
     }
 
-    private val hide = Runnable { animate().alpha(0f).setDuration(400) }
+    // Faded, the mouse leaves the player too, so players that keep their
+    // controls up while a mouse is over them (Bard) hide them like the others.
+    private val hide = Runnable {
+        animate().alpha(0f).setDuration(400)
+        sendHoverOutside()
+    }
 
     init {
         // A shadow on a path needs software drawing; the view is small and rarely redraws.
@@ -213,6 +223,7 @@ class PlayerCursor(
             event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
 
         if (!active) {
+            if (autoEnterPending && event.action == KeyEvent.ACTION_DOWN) cancelEnterOnStreamPage()
             // The key still reaches the site: it picks a server card, and does nothing on the player.
             if (isOk && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onOkOnSite()
             return false
@@ -255,6 +266,64 @@ class PlayerCursor(
         }
     }
 
+    /* A stream page just loaded: start on the player with the cursor on, as
+       picking a server does. A TV show's season and episode panel appears a
+       moment later, above the player, so wait for it before placing the cursor.
+       Once per page: Android reports a page as loaded more than once (again
+       when the server's player has loaded), and by then the remote may be
+       elsewhere. The page itself remembers (AUTO_DONE), so a later report or
+       any remote key before the cursor is placed leaves it alone. */
+    fun enterOnStreamPage() {
+        readyChecks = 0
+        autoEnterPending = true
+        removeCallbacks(checkStreamPageReady)
+        post(checkStreamPageReady)
+    }
+
+    private var readyChecks = 0
+    private var autoEnterPending = false
+    private val checkStreamPageReady: Runnable = object : Runnable {
+        override fun run() {
+            val js = """
+                (function () {
+                  if (window.$AUTO_DONE || !document.querySelector('$PLAYER')) return 'none';
+                  var panel = document.getElementById('tv-panel');
+                  var tv = /[?&]type=tv(&|${'$'})/.test(location.search);
+                  return !tv || (panel && !panel.hidden) ? 'ready' : 'wait';
+                })()
+            """.trimIndent()
+            webView.evaluateJavascript(js) { result ->
+                when {
+                    !autoEnterPending -> Unit
+                    active || result == "\"none\"" -> autoEnterPending = false
+                    result == "\"wait\"" && ++readyChecks < MAX_READY_CHECKS -> postDelayed(this, READY_CHECK_MS)
+                    else -> { autoEnterPending = false; highlightPlayerAndEnter() }
+                }
+            }
+        }
+    }
+
+    // The site's key navigation starts on the first arrow key: start it, then
+    // move its highlight to the player, which enter() looks for.
+    private fun highlightPlayerAndEnter() {
+        val js = "(function () {" +
+            " if (window.$AUTO_DONE) return;" +
+            " window.$AUTO_DONE = true;" +
+            " if (!document.documentElement.classList.contains('keynav'))" +
+            "   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown'," +
+            "     keyCode: 40, which: 40, bubbles: true, cancelable: true }));" +
+            " window.__knavFocus && window.__knavFocus(document.querySelector('$PLAYER'));" +
+            "})()"
+        webView.evaluateJavascript(js) { enter() }
+    }
+
+    /* The remote was used before the cursor came on: the person has their own plan. */
+    private fun cancelEnterOnStreamPage() {
+        autoEnterPending = false
+        removeCallbacks(checkStreamPageReady)
+        webView.evaluateJavascript("window.$AUTO_DONE = true;", null)
+    }
+
     private fun enter() {
         readPlayerBounds(HIGHLIGHTED_PLAYER) { found ->
             if (!found || active) return@readPlayerBounds
@@ -267,6 +336,8 @@ class PlayerCursor(
     }
 
     fun exit() {
+        autoEnterPending = false                // a new page, or Back while it waited
+        removeCallbacks(checkStreamPageReady)
         if (!active) return
         active = false
         removeCallbacks(hide)
@@ -274,6 +345,7 @@ class PlayerCursor(
         visibility = GONE
         setOverClickable(false)
         hideHintNow()
+        sendHoverOutside()
         sendHover(MotionEvent.ACTION_HOVER_EXIT)
         // Taps moved the focus into the iframe; hand the keys back to the site.
         webView.evaluateJavascript("if (document.activeElement) document.activeElement.blur(); window.focus();", null)
@@ -294,11 +366,11 @@ class PlayerCursor(
     }
 
     /* The player's fullscreen goes straight on the window, above this view. */
-    fun onFullscreenChanged(isFullscreen: Boolean) {
-        fullscreen = isFullscreen
+    fun onFullscreenChanged(view: View?) {
+        fullscreenView = view
         if (!active) return
         bringOnTop()
-        if (isFullscreen) {
+        if (view != null) {
             val root = activity.window.decorView
             cursorBounds.set(0f, 0f, root.width.toFloat(), root.height.toFloat())
             moveTo(cursorX, cursorY)
@@ -378,22 +450,38 @@ class PlayerCursor(
     }
 
     private fun sendHover(action: Int) {
+        val event = mouseEvent(action, cursorX, cursorY)
+        activity.dispatchGenericMotionEvent(event)
+        event.recycle()
+    }
+
+    /* Moves the mouse just off the page, so the player sees it leave. HOVER_EXIT
+       isn't enough: some players (Bard) ignore it and keep their controls up. It
+       goes straight to the view showing the page (the WebView, or the player's
+       fullscreen), as the window would turn it into a HOVER_EXIT, and off the
+       page rather than onto it, where any mouse movement turns the site's key
+       navigation off. The next cursor move brings it back. */
+    private fun sendHoverOutside() {
+        val event = mouseEvent(MotionEvent.ACTION_HOVER_MOVE, -1f, -1f)
+        (fullscreenView ?: webView).dispatchGenericMotionEvent(event)
+        event.recycle()
+    }
+
+    private fun mouseEvent(action: Int, atX: Float, atY: Float): MotionEvent {
         val properties = MotionEvent.PointerProperties().apply {
             id = 0
             toolType = MotionEvent.TOOL_TYPE_MOUSE
         }
         val coords = MotionEvent.PointerCoords().apply {
-            x = cursorX
-            y = cursorY
+            x = atX
+            y = atY
             pressure = 0f
             size = 1f
         }
         val now = SystemClock.uptimeMillis()
-        val event = MotionEvent.obtain(
+        return MotionEvent.obtain(
             now, now, action, 1, arrayOf(properties), arrayOf(coords),
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
         )
-        activity.dispatchGenericMotionEvent(event)
-        event.recycle()
     }
 }

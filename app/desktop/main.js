@@ -42,6 +42,12 @@ const PACKAGE = !IS_LINUX ? null : { kind: packageKind(), arch: process.arch };
    the redirect from one to the other keep working. */
 const ALLOWED_DOMAINS = ['nunesnetwork.com', 'tflix.stream'];
 
+/* The offline page all the apps share lives in the repo's assets/ folder.
+   electron-builder packs it next to main.js; `npm start` uses it in place. */
+const OFFLINE_PAGE = app.isPackaged
+  ? path.join(__dirname, 'offline.html')
+  : path.join(__dirname, '..', '..', 'assets', 'offline.html');
+
 function isAllowedSite(url) {
   try {
     const { protocol, hostname } = new URL(url);
@@ -125,7 +131,7 @@ function createMainWindow() {
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || url.startsWith('file:')) return;
     console.error(`[tflix] ${url} didn't load (${desc}); showing the offline page`);
-    mainWindow.loadFile(path.join(__dirname, 'offline.html'), {
+    mainWindow.loadFile(OFFLINE_PAGE, {
       query: { retry: isAllowedSite(url) ? url : SITE_URL },
     });
   });

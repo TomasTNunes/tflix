@@ -131,9 +131,13 @@ so new installs start from the current lists.
 - D-pad navigation quality depends on the **website's** focus handling — improving
   remote/focus navigation is web-side work on the site itself, not app work.
 - The players' own buttons can't be reached by key navigation, because they're in iframes, so
-  the app has a cursor for them: press **OK** on the highlighted player or on a server, then
-  **arrows** move it, **OK** clicks and **Back** turns it off. It brightens over anything
+  the app has a cursor for them. It comes on by itself when a stream page opens; otherwise press
+  **OK** on the highlighted player or on a server. Then **arrows** move it, **OK** clicks and
+  **Back** turns it off. It brightens over anything
   clickable. Play/pause, fast-forward and rewind keys work directly, if the remote has them.
+- The TV features (the cursor, the installer opening by itself) turn on when the device reports
+  the TV UI mode, declares Leanback, or is a Fire TV (`amazon.hardware.fire_tv`), since Fire TV
+  sticks don't reliably report the TV mode.
 
 ## Project layout
 
@@ -144,6 +148,8 @@ so new installs start from the current lists.
 | `app/src/main/assets/version-label.js` | The small version label (lower-left, at the bottom of the page) — the site's Get Apps menu reads it to offer updates |
 | `app/src/main/assets/embed-guard.js` | Runs inside the stream embeds before their scripts — blocks outside scripts except the player libraries it lists, and stops ad scripts and invisible ad links swallowing taps |
 | `app/src/main/java/.../AppLists.kt` | Keeps the ad blocking lists up to date from the site |
+| `app/src/main/assets/history-restore.js` | Back from the player returns to the home page as you left it (open poster, season/episode, search, scroll): the WebView has no back/forward cache, so this rebuilds it, like the desktop app's preload |
 | `app/src/main/assets/app-lists.json` | The lists the app starts with, until it has downloaded the site's copy |
+| `../../assets/offline.html` | Shown instead of the WebView's error screen when the site doesn't load (no internet); Try again, or reloads by itself once back online. Shared with the desktop app; the build copies it into the APK's assets |
 | `app/src/main/AndroidManifest.xml` | Phone + TV (Leanback) launcher entries, TV feature flags |
 | `app/src/main/res/` | Launcher icons, TV banner, dark theme |

@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the WebView see the connection come back: the offline page
+         reloads TFLIX by itself (navigator.onLine / the online event). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Android TV only: open the installer for a Get Apps download as soon as
          it finishes (TV notifications usually can't be opened). Not a runtime

@@ -31,7 +31,13 @@
     "files": [
       "main.js",
       "preload-main.js",
-      "offline.html",
+      {
+        "from": "../../assets",
+        "to": ".",
+        "filter": [
+          "offline.html"
+        ]
+      },
       "package.json"
     ],
     "win": {

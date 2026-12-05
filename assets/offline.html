@@ -1,12 +1,15 @@
 <!DOCTYPE html>
-<!-- Shown by main.js when the TFLIX site doesn't load (no internet, or the
-     site unreachable), instead of a blank window. Packed in the app, so it
-     works offline: no web fonts, no outside files. Comes back to the page
-     that didn't load (?retry=…) on Try again, or by itself once the system
-     is back online. -->
+<!-- Shown by the apps when the TFLIX site doesn't load (no internet, or the
+     site unreachable), instead of a blank window or an error screen. One copy
+     for all of them, packed in at build time: the desktop app (app/desktop,
+     main.js) and Android (app/android, MainActivity.kt). So it works offline:
+     no web fonts, no outside files. Comes back to the page that didn't load
+     (?retry=…) on Try again (OK on a TV remote, it starts focused), or by
+     itself once the device is back online. It isn't a page of the site. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>TFLIX</title>
   <style>
@@ -37,7 +40,10 @@
       border: 0; border-radius: 8px; padding: 12px 30px;
       cursor: pointer; transition: background .15s;
     }
-    button:hover, button:focus-visible { background: var(--accent-h); outline: none; }
+    button:hover, button:focus { background: var(--accent-h); }
+    /* The site's remote highlight (html.keynav .kf): always on while focused,
+       so a TV remote shows what OK will press. */
+    button:focus { outline: 3px solid var(--accent-h); outline-offset: 3px; }
     button:disabled { opacity: .6; cursor: default; }
   </style>
 </head>
@@ -96,6 +102,20 @@
     btn.addEventListener('click', retry);
     window.addEventListener('online', retry);
     btn.focus();
+
+    // Remote and keyboard: Try again is the only control, so it keeps the
+    // focus. Tab and the arrows bring it back instead of moving it off the
+    // page, and Enter / OK retries even if something else took the focus.
+    document.addEventListener('keydown', function (e) {
+      if (btn.disabled) return;
+      if (/^(Tab|Arrow(Up|Down|Left|Right))$/.test(e.key)) {
+        e.preventDefault();
+        btn.focus();
+      } else if ((e.key === 'Enter' || e.key === ' ') && document.activeElement !== btn) {
+        e.preventDefault();
+        retry();
+      }
+    });
   </script>
 </body>
 </html>

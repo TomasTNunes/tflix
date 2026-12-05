@@ -37,6 +37,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -72,6 +73,10 @@ class MainActivity : Activity() {
         // Pointing that redirect elsewhere retires or redirects every
         // installed copy without an app update.
         private const val SITE_URL = "https://appandroid.tflix.stream/"
+
+        // Shown when the site doesn't load: the repo's assets/offline.html,
+        // which the build copies in (shared with the desktop app).
+        private const val OFFLINE_PAGE = "file:///android_asset/offline.html"
 
         // The top frame may navigate anywhere on these domains or their
         // subdomains (over HTTPS) — the old and new TFLIX domains, so moving
@@ -118,6 +123,11 @@ class MainActivity : Activity() {
             if (dot < 0) return false
             h = h.substring(dot + 1)
         }
+    }
+
+    /* Back from the player: the home page as it was (open poster, scroll) */
+    private val historyRestoreJs: String by lazy {
+        assets.open("history-restore.js").bufferedReader().use { it.readText() }
     }
 
     private val embedGuardJs: String by lazy {
@@ -228,7 +238,26 @@ class MainActivity : Activity() {
 
             // Version label (lower-left corner), like the desktop app's.
             override fun onPageFinished(view: WebView, url: String) {
-                if (isAllowedSite(Uri.parse(url))) view.evaluateJavascript(versionLabelJs, null)
+                val uri = Uri.parse(url)
+                if (!isAllowedSite(uri)) return
+                view.evaluateJavascript(versionLabelJs, null)
+                view.evaluateJavascript(historyRestoreJs, null)
+                // TV: a stream page opens on the player with the cursor on.
+                if (uri.path?.startsWith("/stream") == true) playerCursor?.enterOnStreamPage()
+            }
+
+            // No internet, or the site unreachable: the packed offline page, not
+            // the WebView's error screen. It goes back to the page that didn't
+            // load (Try again, or by itself once back online). This older form
+            // runs on every Android version and only for the main frame; embeds
+            // handle their own. ERR_ABORTED is a navigation cancelled or replaced.
+            @Deprecated("Deprecated in API 23; the new form calls this for the main frame")
+            override fun onReceivedError(view: WebView, errorCode: Int, description: String?, failingUrl: String?) {
+                val failed = Uri.parse(failingUrl ?: return)
+                if (failed.scheme != "https" && failed.scheme != "http") return
+                if (description?.contains("ERR_ABORTED") == true) return
+                val retry = if (isAllowedSite(failed)) failed.toString() else SITE_URL
+                view.loadUrl("$OFFLINE_PAGE?retry=${Uri.encode(retry)}")
             }
         }
 
@@ -280,7 +309,7 @@ class MainActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 hideSystemBars()
-                playerCursor?.onFullscreenChanged(true)
+                playerCursor?.onFullscreenChanged(view)
             }
 
             override fun onHideCustomView() = exitFullscreenVideo()
@@ -367,9 +396,13 @@ class MainActivity : Activity() {
         }
     }
 
+    /* Any one of these means a TV. Fire TV sticks don't reliably report the TV
+       UI mode (issue #15); Amazon says to check its own feature instead. */
     private fun isTv(): Boolean =
         (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType ==
-            Configuration.UI_MODE_TYPE_TELEVISION
+            Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            packageManager.hasSystemFeature("amazon.hardware.fire_tv")
 
     private fun installWhenDone(id: Long) {
         pendingInstalls.add(id)
@@ -428,7 +461,7 @@ class MainActivity : Activity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         showSystemBars()
-        playerCursor?.onFullscreenChanged(false)
+        playerCursor?.onFullscreenChanged(null)
     }
 
     /* ─── D-pad Up/Down: drive the site's key-nav, not the WebView scroll ───
@@ -489,12 +522,15 @@ class MainActivity : Activity() {
         return true  // consume both DOWN and UP so the WebView never scrolls
     }
 
-    /* ─── Back: exit fullscreen video → TV cursor → page history → leave app ─── */
+    /* ─── Back: exit fullscreen video → TV cursor → page history → leave app
+       (straight out from the offline page) ─── */
     @Deprecated("Deprecated in API 33; fine for a single-activity shell")
     override fun onBackPressed() {
         when {
             customView != null -> exitFullscreenVideo()
             playerCursor?.active == true -> playerCursor?.exit()
+            // Going back from the offline page would retry the page that failed, and land here again.
+            webView.url?.startsWith(OFFLINE_PAGE) == true -> super.onBackPressed()
             webView.canGoBack() -> webView.goBack()
             else -> super.onBackPressed()
         }
