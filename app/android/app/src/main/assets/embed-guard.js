@@ -56,6 +56,22 @@
     document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
   } catch (e) {}
 
+  /* Lite Version: no transitions in the player. A seek bar gliding to each new
+     position is redrawn on every frame, even while hidden, and on a TV stick the
+     video then drops frames (Naafiri). The page can't reach into an embed and an
+     embed can't see the page's setting, so every frame, nested ones included,
+     asks the TFLIX page, which only answers when Lite is on (assets/stream.js). */
+  window.addEventListener('message', function onLite(e) {
+    if (e.source !== window.top || !e.data || e.data.tflixLite !== true) return;
+    window.removeEventListener('message', onLite);
+    try {
+      var still = new CSSStyleSheet();
+      still.replaceSync('*, *::before, *::after { transition: none !important; }');
+      document.adoptedStyleSheets = document.adoptedStyleSheets.concat(still);
+    } catch (err) {}
+  });
+  window.top.postMessage({ tflixAsk: 'lite' }, '*');
+
   ['preventDefault', 'stopPropagation', 'stopImmediatePropagation'].forEach(function (method) {
     var original = Event.prototype[method];
     Event.prototype[method] = function () {

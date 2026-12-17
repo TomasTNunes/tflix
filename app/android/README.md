@@ -25,6 +25,7 @@ try to open:
   libraries, so ad scripts are stopped even on domains nobody has listed; video and subtitles
   are data, so they load from anywhere (`assets/embed-guard.js`)
 - ad scripts and invisible ad links can't swallow taps on the players (`assets/embed-guard.js`)
+- with the site's Lite Version on, the players' transitions are off too, so slow devices drop fewer frames (`assets/embed-guard.js`)
 
 It also presents a plain-Chrome User-Agent (the WebView default carries `; wv` /
 `Version/4.0` tokens some embed hosts reject) and supports fullscreen video.
@@ -150,7 +151,7 @@ so new installs start from the current lists.
 | `app/src/main/java/.../MainActivity.kt` | The whole app — WebView, pop-up/ad blocking, fullscreen video, back handling |
 | `app/src/main/java/.../PlayerCursor.kt` | Android TV: the remote-driven cursor over the player |
 | `app/src/main/assets/version-label.js` | The small version label (lower-left, at the bottom of the page) — the site's Get Apps menu reads it to offer updates |
-| `app/src/main/assets/embed-guard.js` | Runs inside the stream embeds before their scripts — blocks outside scripts except the player libraries it lists, and stops ad scripts and invisible ad links swallowing taps |
+| `app/src/main/assets/embed-guard.js` | Runs inside the stream embeds before their scripts — blocks outside scripts except the player libraries it lists, stops ad scripts and invisible ad links swallowing taps, and turns off the players' transitions when Lite Version is on |
 | `app/src/main/java/.../AppLists.kt` | Keeps the ad blocking lists up to date from the site |
 | `app/src/main/assets/history-restore.js` | Back from the player returns to the home page as you left it (open poster, season/episode, search, scroll): the WebView has no back/forward cache, so this rebuilds it, like the desktop app's preload |
 | `app/src/main/assets/app-lists.json` | The lists the app starts with, until it has downloaded the site's copy |

@@ -13,8 +13,13 @@ jobs:
 
       - name: Inject TMDB token
         run: |
-          sed -i "s|__TMDB_TOKEN__|${{ secrets.TMDB_TOKEN }}|g" index.html
-          sed -i "s|__TMDB_TOKEN__|${{ secrets.TMDB_TOKEN }}|g" stream/index.html
+          sed -i "s|__TMDB_TOKEN__|${{ secrets.TMDB_TOKEN }}|g" assets/home.js
+          sed -i "s|__TMDB_TOKEN__|${{ secrets.TMDB_TOKEN }}|g" assets/stream.js
+
+      # Browsers keep CSS and JS files for a while. A version in their address
+      # stops a new page from running with the previous deploy's files.
+      - name: Version the CSS and JS files
+        run: sed -i -E "s#(assets/[a-z]+\.(css|js))\"#\1?v=${GITHUB_SHA::8}\"#g" index.html stream/index.html
 
       # Get Apps → iPhone, iPad & Mac offers AdGuard's signed DNS profile: deploy
       # the valid copy that expires latest (a fresh one from AdGuard, the live

@@ -22,6 +22,8 @@ const TFLIX_FAQ = [
    'New episodes, theatrical and digital releases for the titles in your My List, so add a show or movie there to see its dates.'],
   ['What do the release dates on a movie mean?',
    "A movie's details show two dates from TMDB. <b>Theatrical</b> is when it opened in cinemas. <b>Digital</b> is when it came out to buy, rent or stream online. If there's no digital date, you'll see the DVD/Blu-ray (<b>Physical</b>) or <b>TV</b> date instead. Each one is the earliest date in any country, so it may come out later where you live. A yellow date is still to come, and <b>No … Release Date</b> means TMDB doesn't have one yet. A movie is usually only available here in good quality once it's had a digital, physical or TV release. Before that, servers often have only a low-quality cinema recording, or nothing at all."],
+  ['TFLIX is slow on my device',
+   'Turn on <b>Lite Version</b> in the profile menu. It removes the animations and effects that slow devices struggle with. It only changes the device you set it on, and it starts turned on for Android TV.'],
   ['Is there an app?',
    'Yes, for Windows, Linux and Android (phones, tablets and Android TV). The apps block the pop-ups and ad redirects, and they always load the latest version of TFLIX. Get them from <b>Get Apps</b> in the profile menu. On iPhone, iPad and Mac you can add the website to your Home Screen or Dock instead: <b>Get Apps</b> shows how.'],
   ['Can I watch on a TV?',
