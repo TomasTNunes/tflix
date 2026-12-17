@@ -13,9 +13,67 @@
   let active = false;
   let cur = null;        // element the engine currently points at
   let lastCard = null;   // card that opened the modal (refocused on close)
+  let lastMove = 0;      // when the last arrow key moved it
+  let keyDown = null;    // arrow key not released yet
   const mem = new Map(); // section key -> last item index
 
   const vis = el => !!(el && el.getClientRects().length);
+
+  /* Scrolling that follows the highlight. The browser's own smooth scroll starts
+     over from a standstill on every key press, so with a key held down the row
+     stood still while the highlight ran off the screen. This one carries its
+     speed over to each new target (a critically damped spring). */
+  const STIFFNESS = 14;         // per second; settles in about a third of a second
+  const page = document.scrollingElement;
+  const glides = new Map();     // scroller -> { left, top }, each { at, to, speed }
+  let glideTime = 0;
+
+  function glide(sc, to) {
+    if (!glides.size) { glideTime = 0; requestAnimationFrame(glideStep); }
+    const g = glides.get(sc) || {};
+    for (const side in to) {
+      const max = side === 'left' ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight;
+      g[side] = g[side] || { at: side === 'left' ? sc.scrollLeft : sc.scrollTop, speed: 0 };
+      g[side].to = Math.max(0, Math.min(to[side], max));
+    }
+    glides.set(sc, g);
+  }
+  function glideStep(now) {
+    const dt = glideTime ? Math.min((now - glideTime) / 1000, 0.1) : 1 / 60;
+    glideTime = now;
+    const decay = Math.exp(-STIFFNESS * dt);
+    glides.forEach((g, sc) => {
+      const pos = { behavior: 'instant' };
+      for (const side in g) {
+        const s = g[side];
+        const off = s.at - s.to;
+        const push = s.speed + STIFFNESS * off;
+        s.at = s.to + (off + push * dt) * decay;
+        s.speed = (s.speed - STIFFNESS * push * dt) * decay;
+        if (Math.abs(s.at - s.to) < 0.5 && Math.abs(s.speed) < 20) { s.at = s.to; delete g[side]; }
+        pos[side] = s.at;
+      }
+      sc.scrollTo(pos);
+      if (!Object.keys(g).length) glides.delete(sc);
+    });
+    if (glides.size) requestAnimationFrame(glideStep);
+  }
+  ['wheel', 'mousedown', 'touchstart'].forEach(ev =>
+    document.addEventListener(ev, () => glides.clear(), { passive: true }));
+
+  /* Brings an element to the middle of its row and of the page (or the open card) */
+  function reveal(el) {
+    // The hero's buttons show the top of the page, not just themselves
+    if (el.closest('.hero-slide')) { glide(page, { top: 0 }); return; }
+    const box = el.closest('#title-scroll, #person-scroll') ||
+      (el.closest('#rows-container, #search-results-section') && page);
+    if (!box) { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); return; }
+    const r = el.getBoundingClientRect();
+    const boxTop = box === page ? 0 : box.getBoundingClientRect().top;
+    glide(box, { top: box.scrollTop + r.top - boxTop + (r.height - box.clientHeight) / 2 });
+    const row = el.closest('.scroller, .cast-scroller, .people-row');
+    if (row) glide(row, { left: row.scrollLeft + r.left - row.getBoundingClientRect().left + (r.width - row.clientWidth) / 2 });
+  }
 
   function setFocus(el, scroll = true) {
     if (!el) return;
@@ -33,10 +91,7 @@
     // TV keyboard doesn't pop up just from navigating past the search box.
     if (el.tagName === 'SELECT' || el.tagName === 'BUTTON') el.focus({ preventScroll: true });
     else if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    if (!scroll) return;
-    // The hero's buttons show the top of the page, not just themselves
-    if (el.closest('.hero-slide')) window.scrollTo({ top: 0, behavior: 'smooth' });
-    else el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    if (scroll) reveal(el);
   }
 
   function getSections() {
@@ -184,7 +239,10 @@
       if (!ns) return;
       // A section keyed by its element is a row that scrolls sideways
       const isRow = s => s.key instanceof Element;
-      if (isRow(sec)) sec.key.scrollTo({ left: 0, behavior: isLite() ? 'instant' : 'smooth' });
+      if (isRow(sec)) {
+        if (isLite()) { glides.delete(sec.key); sec.key.scrollTo({ left: 0, behavior: 'instant' }); }
+        else glide(sec.key, { left: 0 });
+      }
       else if (sec.key) mem.set(sec.key, ii);
       const want = mem.has(ns.key) ? mem.get(ns.key) : isRow(ns) || isRow(sec) ? 0 : ii;
       const next = ns.items[Math.max(0, Math.min(want, ns.items.length - 1))];
@@ -193,13 +251,13 @@
       // ✕ and Back float over the card, so focusing them scrolls nothing:
       // going up to them shows the top of the card (the title) instead
       if (next === $('modal-close') || next === $('modal-back'))
-        viewScroll(vis($('person-view')) ? 'person' : 'title').scrollTo({ top: 0, behavior: 'smooth' });
+        glide(viewScroll(vis($('person-view')) ? 'person' : 'title'), { top: 0 });
       // The header is pinned as well: going up to it shows the top of the page
-      if (ns.key === 'header') window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (ns.key === 'header') glide(page, { top: 0 });
       // The Play bar is pinned below the card too: coming down into it from the
       // content takes the card back to the title, as Esc does
       const bar = titleBar();
-      if (bar.includes(next) && !bar.includes(from)) scrollTitleToDefault(true);
+      if (bar.includes(next) && !bar.includes(from)) titleToDefault();
     }
   }
 
@@ -242,6 +300,7 @@
       if (cur.tagName === 'INPUT') { e.preventDefault(); cur.focus(); return; }
       e.preventDefault();
       const el = cur;
+      if (el.dataset.nav) glides.clear();   // the link scrolls the page itself
       el.click();
       requestAnimationFrame(() => {
         if (serverMenu.classList.contains('open'))
@@ -266,8 +325,21 @@
       return;
     }
 
-    if (arrows[k]) { e.preventDefault(); move(arrows[k][0], arrows[k][1]); }
+    if (arrows[k]) {
+      e.preventDefault();
+      // A key held down repeats about 20 times a second, too fast to follow.
+      // Android's WebView doesn't set repeat: there it's a key not yet released
+      // (only for real presses, as the app sends Up/Down without a release).
+      const [dx, dy] = arrows[k];
+      const held = e.repeat || (e.isTrusted && k === keyDown);
+      keyDown = k;
+      if (held && e.timeStamp - lastMove < (dy ? 220 : 110)) return;
+      lastMove = e.timeStamp;
+      move(dx, dy);
+    }
   });
+
+  document.addEventListener('keyup', () => { keyDown = null; });
 
   /* Hooks called by openModal/closeModal so focus follows the modal */
   window.__knavModalOpened = () => {
@@ -282,6 +354,10 @@
   function titleBar() {
     return [$('modal-watch-btn'), $('modal-list-btn'), $('season-select'), $('episode-select')];
   }
+  function titleToDefault() {
+    glides.delete($('title-scroll'));
+    scrollTitleToDefault(true);
+  }
   /* Esc (or the Android app's Back) in a title card: from the cast, the grids or ✕ it first goes back to
      Play (and the card back to the title); from Play's bar it closes the card */
   window.__knavModalEscape = () => {
@@ -290,7 +366,7 @@
     if (!active || !cur || !modalIsOpen() || !vis($('title-view')) || !vis(play)) return false;
     if (titleBar().includes(cur)) return false;
     setFocus(play, false);
-    scrollTitleToDefault(true);
+    titleToDefault();
     return true;
   };
   window.__knavModalFocus = el => {

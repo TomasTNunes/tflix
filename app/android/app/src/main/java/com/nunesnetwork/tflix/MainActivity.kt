@@ -518,6 +518,7 @@ class MainActivity : Activity() {
             webView.evaluateJavascript(
                 "document.dispatchEvent(new KeyboardEvent('keydown',{" +
                     "key:'$key',code:'$key',keyCode:$code,which:$code," +
+                    "repeat:${event.repeatCount > 0}," +
                     "bubbles:true,cancelable:true}));",
                 null,
             )
