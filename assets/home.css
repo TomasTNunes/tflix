@@ -567,6 +567,43 @@ html.keynav .card-remove.kf { border-radius: 50%; }
   .card-watch .card-details, .card-watch .card-add { pointer-events: auto; }
 }
 
+/* TV Mode (lite.js): a remote can't reach buttons on the poster, so Continue
+   Watching has them in a bar below it (↓ from the card, keynav.js) and other
+   cards have none: holding OK adds to My List, and ✓ only shows it's there. */
+html.tv .card-add:not(.added), html.tv .card-watch .card-add { display: none; }
+html.tv .row[data-anchor="continue"] .scroller { padding-bottom: 56px; }   /* room for the bar */
+html.tv .card-watch { overflow: visible; }
+html.tv .card-watch :is(.card-poster, .card-poster-placeholder) { border-radius: var(--radius); }
+html.tv .card-watch :is(.card-info, .card-progress) { border-radius: 0 0 var(--radius) var(--radius); }
+html.tv .card-progress { overflow: hidden; }
+.card-bar {
+  position: absolute; top: 100%; left: 0; right: 0;
+  padding-top: 6px;                 /* not a margin, so the mouse stays on the card */
+  display: flex; gap: 5px;
+  opacity: 0; transform: translate3d(0, -6px, 0); pointer-events: none;
+  transition: opacity .2s, transform .2s var(--ease);
+}
+.card:hover .card-bar, html.keynav .card.kf .card-bar, html.keynav .card.kf-parent .card-bar {
+  opacity: 1; transform: none; pointer-events: auto;
+}
+html.tv .card-bar button {
+  position: static; flex: 1 1 auto; width: auto; height: 28px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  border: 1px solid rgba(255,255,255,0.22); border-radius: 7px;
+  background: #1c1c23; color: #fff; box-shadow: none;
+  font-size: 0.68rem; font-weight: 600; white-space: nowrap;
+  opacity: 1; pointer-events: inherit; transform: none;
+}
+html.tv .card-bar button:hover, html.keynav .card-bar .card-details.kf, html.keynav .card-bar .card-remove.kf {
+  outline: none; border-radius: 7px; background: var(--accent); border-color: var(--accent);
+}
+@media (hover: none) {
+  /* Touch: always there, as on these cards a tap plays */
+  html.tv:not(.keynav) .card-bar { opacity: 1; transform: none; pointer-events: auto; }
+  /* TVs count as touch too: with a remote, only the highlighted card shows its details */
+  html.tv.keynav .card-watch:not(.kf, .kf-parent) .card-info { opacity: 0; }
+}
+
 /* TOP 10 ranked cards */
 .scroller.top10 { gap: 0rem; }
 .rank-card { position: relative; flex: 0 0 auto; display: flex; align-items: flex-end; cursor: pointer; }

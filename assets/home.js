@@ -355,7 +355,7 @@ function makeCard(item, { watch = null } = {}) {
       : `<div class="card-poster-placeholder"><span style="font-size:2rem">🎬</span><span>${esc(title)}</span></div>`}
     <div class="card-info">
       <div class="card-info-top">
-        ${watch
+        ${watch && isTVMode() ? '' : watch
           ? `<button class="mini-play card-details" type="button" title="More info" aria-label="More info"><svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 11v8M12 5.5v.01"/></svg></button>`
           : `<span class="mini-play"><svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>`}
         ${m ? `<span class="match">${m}% Match</span>` : ''}
@@ -375,6 +375,7 @@ function makeCard(item, { watch = null } = {}) {
     card.dataset.sig = watchSig(watch);
     card.querySelector('.card-details').addEventListener('click', e => { e.stopPropagation(); openModal(item); });
     card.querySelector('.card-remove').addEventListener('click', e => { e.stopPropagation(); removeWatching(listKey(item)); });
+    card.querySelector('.card-bar')?.addEventListener('click', e => e.stopPropagation());   // between its buttons
     card.addEventListener('click', () => { window.location.href = resumeUrl(watch); });
   } else {
     card.addEventListener('click', () => openModal(item));
@@ -1829,15 +1830,19 @@ function removeWatching(key) {
 
 const resumeTime = e => e.time >= WATCH_MIN_RESUME ? e.time : 0;
 const resumeUrl  = e => playerUrl(e, e.season, e.episode, resumeTime(e));
-const watchSig   = e => `${e.season}-${e.episode}-${e.time || 0}-${e.duration || 0}`;
+// What a card shows, so it's only made again when that changes
+const watchSig   = e => `${e.season}-${e.episode}-${e.time || 0}-${e.duration || 0}-${isTVMode()}`;
 
 function watchCardExtras(e) {
   const pct = e.duration ? Math.min(100, Math.max(0, e.time / e.duration * 100)) : 0;
   return `
     ${pct ? `<div class="card-progress"><span style="width:${pct.toFixed(1)}%"></span></div>` : ''}
-    <button class="card-remove" type="button" title="Remove from Continue Watching" aria-label="Remove from Continue Watching">
+    ${isTVMode() ? `<div class="card-bar">
+      <button class="card-details" type="button"><svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M12 11v9M12 4.5v.01"/></svg>Info</button>
+      <button class="card-remove" type="button" aria-label="Remove from Continue Watching"><svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>Remove</button>
+    </div>` : `<button class="card-remove" type="button" title="Remove from Continue Watching" aria-label="Remove from Continue Watching">
       <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-    </button>`;
+    </button>`}`;
 }
 
 function renderWatching() {
@@ -2010,12 +2015,13 @@ function renderAccount() {
   btn.classList.toggle('app-outdated', !!appUpdate);
   btn.title = (u ? accountName(u) : 'Calendar & sign in') + (appUpdate ? ' · Update available' : '');
   const appsItem = `<div class="server-item account-item" data-act="apps">${appUpdate ? '<div class="s-dot warn"></div>' : ''}<span>Get Apps</span></div>`;
-  const liteItem = `<div class="server-item account-item" data-act="lite" role="switch" aria-checked="${isLite()}" title="Fewer effects, for slower devices. Only changes this device."><span>Lite Version</span><i class="switch"></i></div>`;
+  const switches = `<div class="server-item account-item" data-act="lite" role="switch" aria-checked="${isLite()}" title="Fewer effects, for slower devices. Only changes this device."><span>Lite Version</span><i class="switch"></i></div>
+    <div class="server-item account-item" data-act="tv" role="switch" aria-checked="${isTVMode()}" title="Easier to use with a remote. Only changes this device."><span>TV Mode</span><i class="switch"></i></div>`;
   $('account-initial').textContent = u ? accountName(u)[0].toUpperCase() : '';
   accountMenu.innerHTML = !u ? `
     <div class="server-item account-item" data-act="calendar"><span>Calendar</span></div>
     ${appsItem}
-    ${liteItem}
+    ${switches}
     <div class="server-item account-item" data-act="help"><span>Help</span></div>
     <div class="server-item account-item" data-act="signin"><span>Sign In</span></div>` : `
     <div class="account-head">
@@ -2026,7 +2032,7 @@ function renderAccount() {
     <div class="server-item account-item" data-act="account"><span>My Account</span></div>
     <div class="server-item account-item" data-act="calendar"><span>Calendar</span></div>
     ${appsItem}
-    ${liteItem}
+    ${switches}
     <div class="server-item account-item" data-act="help"><span>Help</span></div>
     <div class="server-item account-item" data-act="signout"><span>Sign Out</span></div>`;
   if (authView === 'account') renderAccountCard();
@@ -2081,6 +2087,14 @@ accountMenu.addEventListener('click', async e => {
     item.setAttribute('aria-checked', isLite());
     paintHero();
     toast(`Lite version ${isLite() ? 'on' : 'off'} for this device`);
+    return;
+  }
+  if (act === 'tv') {
+    e.stopPropagation();
+    setTVMode(!isTVMode());
+    item.setAttribute('aria-checked', isTVMode());
+    renderWatching();   // its cards have other buttons
+    toast(`TV Mode ${isTVMode() ? 'on' : 'off'} for this device`);
     return;
   }
   if (act === 'signout') { signOutUser(); return; }

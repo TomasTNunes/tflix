@@ -14,7 +14,8 @@
      OK                             tap
      Back                           leave fullscreen, then turn it off
 
-   While it's off, the remote works as it always did. The cursor brightens
+   Only with the site's TV Mode on (profile menu; on by default on TVs).
+   While the cursor's off, the remote works as it always did. The cursor brightens
    over anything clickable (embed-guard.js tells it, from inside the embed).
    ─────────────────────────────────────────────────────────────── */
 
@@ -77,6 +78,8 @@ class PlayerCursor(
         const val PLAYER = "#player-wrap"
         // Set on a stream page once its cursor came on by itself (or the remote got there first)
         const val AUTO_DONE = "__tflixAutoCursorDone"
+        // The site's TV Mode switch (assets/lite.js)
+        const val TV_MODE_OFF = "(typeof isTVMode === 'function' && !isTVMode())"
     }
 
     private val density = resources.displayMetrics.density
@@ -251,7 +254,7 @@ class PlayerCursor(
 
     /* ─── Turning it on and off ─── */
     private fun onOkOnSite() {
-        val js = "document.querySelector('$HIGHLIGHTED_SERVER') ? 'server' : " +
+        val js = "$TV_MODE_OFF ? '' : document.querySelector('$HIGHLIGHTED_SERVER') ? 'server' : " +
             "document.querySelector('$HIGHLIGHTED_PLAYER') ? 'player' : ''"
         webView.evaluateJavascript(js) { result ->
             when (result) {
@@ -286,7 +289,7 @@ class PlayerCursor(
         override fun run() {
             val js = """
                 (function () {
-                  if (window.$AUTO_DONE || !document.querySelector('$PLAYER')) return 'none';
+                  if ($TV_MODE_OFF || window.$AUTO_DONE || !document.querySelector('$PLAYER')) return 'none';
                   var panel = document.getElementById('tv-panel');
                   var tv = /[?&]type=tv(&|${'$'})/.test(location.search);
                   return !tv || (panel && !panel.hidden) ? 'ready' : 'wait';

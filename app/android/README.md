@@ -132,7 +132,8 @@ so new installs start from the current lists.
 - D-pad navigation quality depends on the **website's** focus handling — improving
   remote/focus navigation is web-side work on the site itself, not app work.
 - The players' own buttons can't be reached by key navigation, because they're in iframes, so
-  the app has a cursor for them. It comes on by itself when a stream page opens; otherwise press
+  the app has a cursor for them, while the site's **TV Mode** is on (profile menu; on by default on
+  TVs). It comes on by itself when a stream page opens; otherwise press
   **OK** on the highlighted player or on a server. Then **arrows** move it, **OK** clicks and
   **Back** turns it off. It brightens over anything
   clickable. Play/pause, fast-forward and rewind keys work directly, if the remote has them.

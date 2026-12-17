@@ -8,13 +8,20 @@
    or header → filter tabs → result grid). Up/Down moves between sections,
    Left/Right within one, Enter activates. A row always starts from its first
    card, and goes back to it when left; the header and the hero remember their
-   last position. The modal and the server dropdown trap focus while open. */
+   last position. The modal and the server dropdown trap focus while open.
+
+   TV Mode (lite.js) changes two things: ↓ on a Continue Watching card first
+   goes to the buttons under it, and holding Enter on any other card adds it
+   to My List instead of opening it. */
 (function () {
   let active = false;
   let cur = null;        // element the engine currently points at
+  let place = null;      // { row, index } of the card it's on, in case that card goes away
   let lastCard = null;   // card that opened the modal (refocused on close)
   let lastMove = 0;      // when the last arrow key moved it
   let keyDown = null;    // arrow key not released yet
+  const HOLD_MS = 600;   // how long Enter is held on a card to add it to My List
+  let okHold = null;     // { card, timer } while Enter is down on one; card is null once added
   const mem = new Map(); // section key -> last item index
 
   const vis = el => !!(el && el.getClientRects().length);
@@ -84,6 +91,8 @@
       litParent(cur)?.classList.remove('kf-parent');
     }
     cur = el;
+    const card = el.closest('.card'), row = card && card.closest('.scroller');
+    place = row && { row, index: [...row.querySelectorAll('.card')].indexOf(card) };
     el.classList.add('kf');
     litParent(el)?.classList.add('kf-parent');
     // Real focus only where native behaviour needs it (selects open their
@@ -186,7 +195,8 @@
         .map(c => c.classList.contains('rank-card') ? c.querySelector('.card') : c)
         .filter(c => c && c.classList.contains('card'))
         // Continue Watching: its cards play, so ⓘ and ✕ are stops of their own after each
-        .flatMap(c => [c, ...c.querySelectorAll('.card-details, .card-remove')]);
+        // (in TV Mode they're under the card instead: see move)
+        .flatMap(c => isTVMode() ? [c] : [c, ...c.querySelectorAll('.card-details, .card-remove')]);
       if (items.length) secs.push({ key: sc, items });
     });
     return secs;
@@ -203,7 +213,15 @@
     setFocus((content || secs[0]).items[0]);
   }
 
-  function move(dx, dy) {
+  /* What was highlighted is gone, such as a card just removed: the one that took
+     its place in the row, or else the start */
+  function refocus() {
+    const cards = place && !modalIsOpen() && vis(place.row) ? place.row.querySelectorAll('.card') : [];
+    if (cards.length) setFocus(cards[Math.min(place.index, cards.length - 1)]);
+    else focusInitial();
+  }
+
+  function move(dx, dy, held) {
     // The hero auto-rotates: re-attach to the same button on the now-active slide
     const heroBtn = cur && ['hero-play', 'hero-list'].find(c => cur.classList.contains(c));
     if (heroBtn && !cur.closest('.hero-slide.active')) {
@@ -212,10 +230,25 @@
     }
     const secs = getSections();
     if (!secs.length) return;
-    const si = secs.findIndex(s => s.items.indexOf(cur) >= 0);
-    if (si < 0) { focusInitial(); return; }
+    // The buttons under a Continue Watching card: ←/→ between them and, past either
+    // end, on to the card on that side; ↑ back to the card, ↓ on to the next row.
+    // A held ↓ passes them by.
+    const bar = vis(cur) && cur.closest('.card-bar');
+    const at = bar ? bar.closest('.card') : cur;
+    if (bar && dx) {
+      const buttons = [...bar.children];
+      const button = buttons[buttons.indexOf(cur) + dx];
+      if (button) { setFocus(button, false); return; }
+    }
+    if (bar && dy < 0) { setFocus(at); return; }
+    if (!bar && dy > 0 && !held) {
+      const below = vis(at) && at.querySelector('.card-bar button');
+      if (below) { setFocus(below, false); return; }
+    }
+    const si = secs.findIndex(s => s.items.indexOf(at) >= 0);
+    if (si < 0) { if (vis(cur)) focusInitial(); else refocus(); return; }
     const sec = secs[si];
-    const ii = sec.items.indexOf(cur);
+    const ii = sec.items.indexOf(at);
 
     if (dx) {
       if (sec.key === 'hero') {
@@ -299,29 +332,15 @@
       }
       if (cur.tagName === 'INPUT') { e.preventDefault(); cur.focus(); return; }
       e.preventDefault();
-      const el = cur;
-      if (el.dataset.nav) glides.clear();   // the link scrolls the page itself
-      el.click();
-      requestAnimationFrame(() => {
-        if (serverMenu.classList.contains('open'))
-          setFocus(serverMenu.querySelector('.server-item.active') || serverMenu.querySelector('.server-item'), false);
-        else if (accountMenu.classList.contains('open')) {
-          // Opened from the button → first item; a disabled item keeps focus
-          if (!el.classList.contains('account-item')) setFocus(accountMenu.querySelector('.account-item'), false);
-        }
-        else if (el.classList.contains('account-item')) { if (!authIsOpen()) setFocus($('account-btn'), false); }
-        else if (el.classList.contains('server-item')) setFocus(serverBtn, false);
-        else if (drawerIsOpen()) { if (el === $('menu-btn')) return; }   // openDrawer already focused a link
-        else if (el.classList.contains('drawer-link') && el.dataset.nav === 'home') setFocus($('menu-btn'), false);
-        else if ((el.classList.contains('nav-link') || el.classList.contains('drawer-link')) && el.dataset.nav && el.dataset.nav !== 'home') {
-          // Jump straight into the row the nav link scrolled to
-          const sc = document.querySelector(`.row[data-anchor="${el.dataset.nav}"] .scroller`);
-          const first = sc && sc.querySelector('.card');
-          if (first) setFocus(first);
-          else if (el.classList.contains('drawer-link')) setFocus($('menu-btn'), false);
-        }
-        else if (!cur || !vis(cur)) focusInitial();
-      });
+      if (okHold) return;                   // still down: its repeats do nothing
+      // TV Mode: held on a card, it adds it to My List, so opening it waits for the release
+      const add = isTVMode() && e.isTrusted && cur.matches('.card:not(.card-watch)') && cur.querySelector('.card-add');
+      if (!add) { activate(cur); return; }
+      okHold = { card: cur, timer: setTimeout(() => {
+        okHold.card = null;
+        add.click();
+        if (!vis(cur)) refocus();           // taken out of the My List row
+      }, HOLD_MS) };
       return;
     }
 
@@ -335,11 +354,52 @@
       keyDown = k;
       if (held && e.timeStamp - lastMove < (dy ? 220 : 110)) return;
       lastMove = e.timeStamp;
-      move(dx, dy);
+      endHold();
+      move(dx, dy, held);
     }
   });
 
-  document.addEventListener('keyup', () => { keyDown = null; });
+  document.addEventListener('keyup', e => {
+    keyDown = null;
+    if (e.key !== 'Enter') return;
+    const card = endHold();
+    if (card && vis(card)) activate(card);
+  });
+  window.addEventListener('blur', endHold);
+
+  // Stops waiting for a held Enter; returns the card if it wasn't held long enough
+  function endHold() {
+    if (!okHold) return null;
+    const { card, timer } = okHold;
+    clearTimeout(timer);
+    okHold = null;
+    return card;
+  }
+
+  function activate(el) {
+    if (el.dataset.nav) glides.clear();   // the link scrolls the page itself
+    el.click();
+    requestAnimationFrame(() => {
+      if (serverMenu.classList.contains('open'))
+        setFocus(serverMenu.querySelector('.server-item.active') || serverMenu.querySelector('.server-item'), false);
+      else if (accountMenu.classList.contains('open')) {
+        // Opened from the button → first item; a disabled item keeps focus
+        if (!el.classList.contains('account-item')) setFocus(accountMenu.querySelector('.account-item'), false);
+      }
+      else if (el.classList.contains('account-item')) { if (!authIsOpen()) setFocus($('account-btn'), false); }
+      else if (el.classList.contains('server-item')) setFocus(serverBtn, false);
+      else if (drawerIsOpen()) { if (el === $('menu-btn')) return; }   // openDrawer already focused a link
+      else if (el.classList.contains('drawer-link') && el.dataset.nav === 'home') setFocus($('menu-btn'), false);
+      else if ((el.classList.contains('nav-link') || el.classList.contains('drawer-link')) && el.dataset.nav && el.dataset.nav !== 'home') {
+        // Jump straight into the row the nav link scrolled to
+        const sc = document.querySelector(`.row[data-anchor="${el.dataset.nav}"] .scroller`);
+        const first = sc && sc.querySelector('.card');
+        if (first) setFocus(first);
+        else if (el.classList.contains('drawer-link')) setFocus($('menu-btn'), false);
+      }
+      else if (!cur || !vis(cur)) refocus();
+    });
+  }
 
   /* Hooks called by openModal/closeModal so focus follows the modal */
   window.__knavModalOpened = () => {
