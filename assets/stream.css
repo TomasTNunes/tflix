@@ -129,11 +129,12 @@ main {
 #tv-panel[hidden] ~ #servers-panel,
 #tv-panel[hidden] + #servers-panel { grid-row: 1; }
 
+/* No box-shadow here: with the remote's focus ring around the player as well, it
+   made a TV stick redraw so much that Ekko and Naafiri dropped over 10% of their frames */
 .player-wrap {
   position: relative; width: 100%; aspect-ratio: 16/9;
   background: #000; border-radius: var(--radius-lg);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow);
 }
 #player { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
 #player:-webkit-full-screen { position: fixed; inset: 0; width: 100vw; height: 100vh; }

@@ -6,8 +6,9 @@
 
    Model: the page is a vertical list of sections (header → hero → rows;
    or header → filter tabs → result grid). Up/Down moves between sections,
-   Left/Right within one, Enter activates. Each row remembers its last
-   position. The modal and the server dropdown trap focus while open. */
+   Left/Right within one, Enter activates. A row always starts from its first
+   card, and goes back to it when left; the header and the hero remember their
+   last position. The modal and the server dropdown trap focus while open. */
 (function () {
   let active = false;
   let cur = null;        // element the engine currently points at
@@ -32,7 +33,10 @@
     // TV keyboard doesn't pop up just from navigating past the search box.
     if (el.tagName === 'SELECT' || el.tagName === 'BUTTON') el.focus({ preventScroll: true });
     else if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    if (scroll) el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    if (!scroll) return;
+    // The hero's buttons show the top of the page, not just themselves
+    if (el.closest('.hero-slide')) window.scrollTo({ top: 0, behavior: 'smooth' });
+    else el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   }
 
   function getSections() {
@@ -171,15 +175,18 @@
       const ni = ii + dx;
       if (ni >= 0 && ni < sec.items.length) {
         setFocus(sec.items[ni]);
-        if (sec.key) mem.set(sec.key, ni);
+        if (sec.key && !(sec.key instanceof Element)) mem.set(sec.key, ni);
       }
       return;
     }
     if (dy) {
       const ns = (dy < 0 && sec.up) || secs[si + dy];
       if (!ns) return;
-      if (sec.key) mem.set(sec.key, ii);
-      const want = (ns.key != null && mem.has(ns.key)) ? mem.get(ns.key) : ii;
+      // A section keyed by its element is a row that scrolls sideways
+      const isRow = s => s.key instanceof Element;
+      if (isRow(sec)) sec.key.scrollTo({ left: 0, behavior: isLite() ? 'instant' : 'smooth' });
+      else if (sec.key) mem.set(sec.key, ii);
+      const want = mem.has(ns.key) ? mem.get(ns.key) : isRow(ns) || isRow(sec) ? 0 : ii;
       const next = ns.items[Math.max(0, Math.min(want, ns.items.length - 1))];
       const from = cur;
       setFocus(next);
@@ -266,7 +273,6 @@
   window.__knavModalOpened = () => {
     if (!active) return;
     lastCard = cur;
-    mem.delete($('cast-scroller'));  // new title, new cast: start from the first actor
     setFocus(vis($('modal-watch-btn')) ? $('modal-watch-btn') : $('modal-close'), false);
   };
   /* Moving between views inside the modal: Back returns to the element that
@@ -290,7 +296,6 @@
   window.__knavModalFocus = el => {
     if (!active) return;
     if (el && vis(el)) { setFocus(el); return; }
-    if (!el) mem.delete($('cast-scroller'));
     focusInitial();
   };
   /* The account dialog moves focus into itself on open and back on close */
