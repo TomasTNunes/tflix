@@ -2129,7 +2129,13 @@ const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 30);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-$('logo').addEventListener('click', () => { clearSearchBox(); resetSearch(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+// Out of a search, if any, to the top of the page
+function goHome() {
+  clearSearchBox();
+  resetSearch();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('logo').addEventListener('click', goHome);
 
 function scrollToSection(anchor) {
   const target = document.querySelector(`[data-anchor="${anchor}"]`);
@@ -3246,12 +3252,24 @@ $('episode-select').addEventListener('change', paintResume);
 
 $('modal-close').addEventListener('click', closeModal);
 $('modal-backdrop').addEventListener('click', e => { if (e.target === $('modal-backdrop')) closeModal(); });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+// One step back within the page; false when there was nothing to step out of.
+// Esc uses it, and so does the Android app's Back button, which falls back to
+// the page history (the card's own entries) when this returns false.
+window.__tflixBack = () => {
   if (drawerIsOpen()) closeDrawer();
+  else if (serverMenu.classList.contains('open')) { serverMenu.classList.remove('open'); window.__knavFocus(serverBtn); }
+  else if (accountMenu.classList.contains('open')) { accountMenu.classList.remove('open'); window.__knavFocus($('account-btn')); }
   else if (authIsOpen()) closeAuth();
-  else if (window.__knavModalEscape && window.__knavModalEscape()) return;   // went back to Play instead
-  else closeModal();
+  else if (modalIsOpen()) return window.__knavModalEscape();   // key navigation: from a card's content back to Play
+  else if ($('search-results-section').classList.contains('visible')) {
+    goHome();
+    window.__knavFocus(searchInput);
+  }
+  else return false;
+  return true;
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !window.__tflixBack()) closeModal();
 });
 // Go through history so the pushed entry is consumed; popstate below does the actual step back
 $('modal-back').addEventListener('click', () => history.back());
@@ -4976,6 +4994,8 @@ $('cal-day').addEventListener('click', e => {
       // going up to them shows the top of the card (the title) instead
       if (next === $('modal-close') || next === $('modal-back'))
         viewScroll(vis($('person-view')) ? 'person' : 'title').scrollTo({ top: 0, behavior: 'smooth' });
+      // The header is pinned as well: going up to it shows the top of the page
+      if (ns.key === 'header') window.scrollTo({ top: 0, behavior: 'smooth' });
       // The Play bar is pinned below the card too: coming down into it from the
       // content takes the card back to the title, as Esc does
       const bar = titleBar();
@@ -5002,10 +5022,8 @@ $('cal-day').addEventListener('click', e => {
     const typing = ae && ae.tagName === 'INPUT';
 
     if (k === 'Escape') {
-      if (serverMenu.classList.contains('open')) { serverMenu.classList.remove('open'); setFocus(serverBtn, false); }
-      else if (accountMenu.classList.contains('open')) { accountMenu.classList.remove('open'); setFocus($('account-btn'), false); }
-      else if (typing) ae.blur();
-      return;                       // modal Escape: the page's own handler closes it
+      if (typing) ae.blur();
+      return;                       // the page's own handler (__tflixBack) does the rest
     }
 
     if (typing) {
@@ -5065,7 +5083,7 @@ $('cal-day').addEventListener('click', e => {
   function titleBar() {
     return [$('modal-watch-btn'), $('modal-list-btn'), $('season-select'), $('episode-select')];
   }
-  /* Esc in a title card: from the cast, the grids or ✕ it first goes back to
+  /* Esc (or the Android app's Back) in a title card: from the cast, the grids or ✕ it first goes back to
      Play (and the card back to the title); from Play's bar it closes the card */
   window.__knavModalEscape = () => {
     const play = $('modal-watch-btn');

@@ -95,6 +95,9 @@ class MainActivity : Activity() {
         // Release files (the site's Get Apps buttons) live under here. They're
         // downloaded in place instead of opening a browser, which many TVs lack.
         private const val RELEASE_DOWNLOAD_URL = "$SUPPORT_URL/releases/download/"
+
+        // How long Back waits for the page's answer (askPageThenGoBack)
+        private const val PAGE_BACK_TIMEOUT_MS = 1000L
     }
 
     private lateinit var webView: WebView
@@ -522,8 +525,8 @@ class MainActivity : Activity() {
         return true  // consume both DOWN and UP so the WebView never scrolls
     }
 
-    /* ─── Back: exit fullscreen video → TV cursor → page history → leave app
-       (straight out from the offline page) ─── */
+    /* ─── Back: exit fullscreen video → TV cursor → a step within the page
+       → page history → leave app (straight out from the offline page) ─── */
     @Deprecated("Deprecated in API 33; fine for a single-activity shell")
     override fun onBackPressed() {
         when {
@@ -531,10 +534,31 @@ class MainActivity : Activity() {
             playerCursor?.active == true -> playerCursor?.exit()
             // Going back from the offline page would retry the page that failed, and land here again.
             webView.url?.startsWith(OFFLINE_PAGE) == true -> super.onBackPressed()
-            webView.canGoBack() -> webView.goBack()
-            else -> super.onBackPressed()
+            else -> askPageThenGoBack()
         }
     }
+
+    /* Menus and dialogs aren't in the page history, so Back would skip past
+       them. The site's __tflixBack does what Esc does in a browser: closes the
+       open one, or goes from a card's content to its Play button. It returns
+       false when there's nothing to step out of, and then Back is the usual
+       one. So it is when a busy page doesn't answer, so Back is never stuck. */
+    private fun askPageThenGoBack() {
+        var settled = false
+        val goBack = Runnable {
+            if (settled || isDestroyed) return@Runnable
+            settled = true
+            if (webView.canGoBack()) webView.goBack() else leaveApp()
+        }
+        webView.postDelayed(goBack, PAGE_BACK_TIMEOUT_MS)
+        webView.evaluateJavascript("!!(window.__tflixBack && window.__tflixBack())") { handled ->
+            webView.removeCallbacks(goBack)
+            if (handled == "true") settled = true else goBack.run()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun leaveApp() = super.onBackPressed()
 
     /* ─── Immersive mode for fullscreen video ─── */
     @Suppress("DEPRECATION")

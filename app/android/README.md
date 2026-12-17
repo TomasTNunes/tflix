@@ -135,6 +135,10 @@ so new installs start from the current lists.
   **OK** on the highlighted player or on a server. Then **arrows** move it, **OK** clicks and
   **Back** turns it off. It brightens over anything
   clickable. Play/pause, fast-forward and rewind keys work directly, if the remote has them.
+- **Back** does what Esc does in a browser: it closes an open menu or dialog, and in a movie or
+  show card it goes from the cast or similar titles to **Play** first, then closes the card. From
+  search results it returns to home. The site decides this (`__tflixBack` in its pages); when
+  there's nothing to close, Back goes through the page history and then leaves the app.
 - The TV features (the cursor, the installer opening by itself) turn on when the device reports
   the TV UI mode, declares Leanback, or is a Fire TV (`amazon.hardware.fire_tv`), since Fire TV
   sticks don't reliably report the TV mode.

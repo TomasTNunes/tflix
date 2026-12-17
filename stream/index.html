@@ -1102,6 +1102,12 @@ $('help-btn').addEventListener('click', openHelp);
 $('help-close').addEventListener('click', closeHelp);
 $('help-backdrop').addEventListener('click', e => { if (e.target === $('help-backdrop')) closeHelp(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeHelp(); });
+// The Android app's Back asks this first; false means there was nothing to close
+window.__tflixBack = () => {
+  if (!helpIsOpen()) return false;
+  closeHelp();
+  return true;
+};
 
 /* ─── INIT ─── */
 (async function init() {
