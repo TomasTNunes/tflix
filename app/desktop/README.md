@@ -230,7 +230,7 @@ The workflow builds it the same way, then bundles it into the `.flatpak` file.
 | File | Purpose |
 |------|---------|
 | `main.js` | Electron main process — window, menu, pop-up/ad blocking, loads the live site; on Linux, keeps the AppImage from running without the sandbox |
-| `preload-main.js` | Injects the version label (and, on Linux, whether it's the .deb, the Flatpak or the AppImage) + back-navigation state restore into the site; stops ad scripts swallowing clicks inside the stream embeds |
+| `preload-main.js` | Injects the version label (and, on Linux, whether it's the .deb, the Flatpak or the AppImage) + back-navigation state restore into the site; stops ad scripts swallowing clicks inside the stream embeds; turns off the players' transitions while the site's Lite Version is on (for slow devices such as a Raspberry Pi) |
 | `flatpak/stream.tflix.TFLIX.yml` | Flatpak manifest: repackages the .deb, with its desktop file, icons and AppStream file renamed to the Flatpak's ID, and starts TFLIX through zypak, which gives Chromium its sandbox inside Flatpak |
 | `../../assets/offline.html` | Shown instead of an empty window when the site doesn't load (no internet); Try again, or reloads by itself once back online. Shared with the Android app; `package.json` packs it next to `main.js` |
 | `build/com.nunesnetwork.tflix.appdata.xml` | AppStream metadata in the AppImage and the Flatpak (description, screenshot, license) for app stores and the AppImage catalog; its newest `<release>` must match `package.json`'s version |

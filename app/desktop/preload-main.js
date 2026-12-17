@@ -6,8 +6,9 @@
      • back-navigation state restore (Electron ships with bfcache off,
        so this rebuilds the open poster + scroll position on Back)
 
-   And one fix inside the third-party stream embeds:
+   And two inside the third-party stream embeds:
      • stops popunder ad scripts from swallowing clicks on the player
+     • turns off the players' transitions while the site's Lite Version is on
 
    Runs in the isolated world (contextIsolation: true): the DOM nodes
    and listeners created here can still talk to ipcRenderer directly.
@@ -41,6 +42,24 @@ if (window.top !== window.self) {
           if (!swallowingClick) return original.apply(this, arguments);
         };
       });
+    },
+  });
+
+  /* ─── Lite Version: no transitions in the player (embeds only) ───
+     For slow devices such as a Raspberry Pi; the Android app does the same
+     (embed-guard.js). An embed can't see the page's setting, so every frame,
+     nested ones included, asks the TFLIX page, which only answers when Lite
+     is on (assets/stream.js). */
+  contextBridge.executeInMainWorld({
+    func: () => {
+      window.addEventListener('message', function onLite(e) {
+        if (e.source !== window.top || e.data?.tflixLite !== true) return;
+        window.removeEventListener('message', onLite);
+        const still = new CSSStyleSheet();
+        still.replaceSync('*, *::before, *::after { transition: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+      });
+      window.top.postMessage({ tflixAsk: 'lite' }, '*');
     },
   });
 }

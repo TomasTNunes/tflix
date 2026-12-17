@@ -234,8 +234,8 @@ function readPlayerEvent(server, d) {
   };
 }
 
-// The Android app's script inside the players (embed-guard.js) asks whether Lite
-// is on, to turn off their transitions too
+// The apps' scripts inside the players (Android: embed-guard.js, desktop:
+// preload-main.js) ask whether Lite is on, to turn off their transitions too
 window.addEventListener('message', e => {
   if (e.data?.tflixAsk === 'lite' && isLite()) e.source?.postMessage({ tflixLite: true }, '*');
 });
