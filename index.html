@@ -617,6 +617,19 @@
     }
     @keyframes shimmer { to { transform: translateX(300%); } }
 
+    /* Placeholders in the cards and the search. The section holding them pulses
+       as one (sk-pulse), rather than each shape: lighter on TV sticks. */
+    .sk, .sk-pulse .skeleton, .cast-sk .cast-photo, .dr-badge.dr-loading { background: rgba(255,255,255,0.1); }
+    .sk-line {
+      display: inline-block; height: 0.9em; line-height: 0.9em; max-width: 100%;
+      vertical-align: middle; overflow: hidden; white-space: nowrap;
+      border-radius: 4px; color: transparent; user-select: none;
+    }
+    .sk-pulse { animation: skpulse 1.4s ease-in-out infinite; }
+    .sk-pulse .skeleton::after { content: none; }
+    .grid .skeleton { width: 100%; }
+    @keyframes skpulse { 50% { opacity: 0.5; } }
+
     /* ─────────────── SEARCH RESULTS ─────────────── */
     #search-results-section { display: none; padding: 110px var(--gutter) 3rem; min-height: 80vh; }
     #search-results-section.visible { display: block; }
@@ -650,16 +663,11 @@
     .person-card:hover .cast-name { color: var(--accent-h); }
     .person-card .cast-name, .person-card .cast-character { display: -webkit-box; }
     .grid.people-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 1.4rem 0.9rem; }
-    .grid.people-grid .person-card { width: 100%; }
+    .grid.people-grid .person-card, .grid.people-grid .cast-sk { width: 100%; }
+    .grid.people-grid .cast-sk .cast-photo { width: 96px; height: 96px; }
     .grid .card { width: 100%; }
     .grid .card:hover { transform: scale(1.05) translateY(-4px); }
 
-    .spinner-wrap { display: flex; justify-content: center; padding: 4rem; }
-    .spinner {
-      width: 34px; height: 34px; border: 3px solid var(--line);
-      border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
     .empty { text-align: center; padding: 5rem 2rem; color: var(--muted); }
     .empty-icon { font-size: 3rem; margin-bottom: 1rem; }
     .empty h3 { font-family: 'Bricolage Grotesque'; font-size: 1.5rem; color: var(--text); margin-bottom: 0.5rem; }
@@ -734,7 +742,7 @@
       letter-spacing: 0.04em; text-transform: uppercase;
       transition: opacity .3s;
     }
-    .dr-badge.dr-loading { opacity: 0; }
+    .dr-badge.dr-loading { border: 1px solid transparent; color: transparent; user-select: none; }
     .dr-badge.dr-none {
       background: rgba(154,154,166,0.1); border: 1px solid rgba(154,154,166,0.3);
       color: var(--muted);
@@ -774,12 +782,17 @@
       padding: 0.5rem 2rem;
       scrollbar-width: none;
       overscroll-behavior-x: contain;
+      /* The tallest a member gets (two lines each of name and character), so the
+         sections below stay put when the cast replaces its placeholders */
+      min-height: calc(86px + 5.4rem);
     }
     .cast-scroller::-webkit-scrollbar { display: none; }
     @media (hover: none) { .cast-scroller { overflow-x: auto; } }
     .cast-wrap .arrow { bottom: 0; width: 3rem; background: linear-gradient(to right, var(--bg-elev) 25%, transparent); }
     .cast-wrap.static .arrow { display: none; }
-    .cast-member { flex: 0 0 auto; width: 96px; text-align: center; cursor: pointer; }
+    .cast-member, .cast-sk { flex: 0 0 auto; width: 96px; text-align: center; }
+    .cast-member { cursor: pointer; }
+    .cast-sk .cast-name, .cast-sk .cast-character { display: block; }
     .cast-photo {
       width: 84px; height: 84px; border-radius: 50%; object-fit: cover; display: block;
       margin: 0 auto 0.55rem; background: var(--card); border: 1px solid var(--line);
@@ -1477,7 +1490,6 @@
   </div>
   <div class="sr-label" id="sr-titles-label" hidden>Titles</div>
   <div class="grid" id="search-grid"></div>
-  <div id="search-spinner" class="spinner-wrap" style="display:none"><div class="spinner"></div></div>
   <div id="search-empty" class="empty" style="display:none">
     <div class="empty-icon">🎬</div>
     <h3 id="search-empty-title">No titles found</h3>
@@ -2092,8 +2104,14 @@ const digitalCache = {};
 
 /* ─── UTILS ─── */
 const $ = id => document.getElementById(id);
+// Tried twice: a dropped connection or a busy server is often fine a moment later
 const tmdb = async path => {
-  const r = await fetch(`${API_BASE}${path}`, { headers: HEADERS });
+  const get = () => fetch(`${API_BASE}${path}`, { headers: HEADERS });
+  let r = await get().catch(() => null);
+  if (!r || r.status === 429 || r.status >= 500) {
+    await new Promise(done => setTimeout(done, 500));
+    r = await get();
+  }
   return r.json();
 };
 const poster   = (p, size = 'w342') => p ? `${IMG_BASE}${size}${p}` : null;
@@ -2256,19 +2274,20 @@ const DIGITAL_TYPE = 4;
 
 // Earliest date of each release type across all regions, e.g. { 3: '2013-10-03T…', 5: … }.
 // Types: 1 premiere, 2 limited theatrical, 3 theatrical, 4 digital, 5 physical, 6 TV.
+function earliestReleases(data) {
+  const earliest = {};
+  for (const entry of (data.results || [])) {
+    for (const rd of (entry.release_dates || [])) {
+      if (rd.release_date && (!earliest[rd.type] || rd.release_date < earliest[rd.type]))
+        earliest[rd.type] = rd.release_date;
+    }
+  }
+  return earliest;
+}
 // The promise is cached (dates or none) for the session, so each movie is fetched once.
 function fetchReleaseDates(movieId) {
   if (!digitalCache[movieId]) {
-    digitalCache[movieId] = tmdb(`/movie/${movieId}/release_dates`).then(data => {
-      const earliest = {};
-      for (const entry of (data.results || [])) {
-        for (const rd of (entry.release_dates || [])) {
-          if (rd.release_date && (!earliest[rd.type] || rd.release_date < earliest[rd.type]))
-            earliest[rd.type] = rd.release_date;
-        }
-      }
-      return earliest;
-    });
+    digitalCache[movieId] = tmdb(`/movie/${movieId}/release_dates`).then(earliestReleases);
     digitalCache[movieId].catch(() => { delete digitalCache[movieId]; });   // retry after a failed fetch
   }
   return digitalCache[movieId];
@@ -2690,7 +2709,14 @@ const modalDepth  = () => (history.state && history.state.tflixModal) ? (history
 const viewScroll  = kind => $(kind === 'person' ? 'person-scroll' : 'title-scroll');
 
 function openModal(item) { return showModalEntry({ kind: 'title', item }, 'forward'); }
-function openPerson(id)  { return showModalEntry({ kind: 'person', id }, 'forward'); }
+// Opened from a cast member or a search result (el), whose name and photo show while the rest loads
+function openPerson(el)  {
+  return showModalEntry({
+    kind: 'person', id: +el.dataset.id,
+    name: el.querySelector('.cast-name').textContent,
+    photo: el.querySelector('img.cast-photo')?.src,
+  }, 'forward');
+}
 
 function modalBack() {
   if (modalStack.length < 2) return;
@@ -2789,7 +2815,7 @@ async function renderTitle(item) {
     ${m ? `<span class="match">${m}% Match</span>` : ''}
     <span>${year(date)}</span>
     <span>★ ${rating(item.vote_average)}</span>
-    ${isMovie ? '<span id="modal-runtime" style="display:none"></span>' : ''}
+    ${isMovie ? '<span id="modal-runtime" class="sk sk-line sk-pulse" aria-hidden="true">2h 10m</span>' : ''}
     ${item.original_language ? `<span class="chip">${esc(item.original_language.toUpperCase())}</span>` : ''}`;
 
   const genreNames = (item.genre_ids || []).map(id => genreMap[id]).filter(Boolean).slice(0, 4);
@@ -2797,8 +2823,9 @@ async function renderTitle(item) {
 
   $('modal-overview').textContent = item.overview || 'No description available.';
 
-  loadCast(type, item.id);
-  loadSimilar(type, item.id, loadCollection(type, item.id));
+  const data = fetchTitle(type, item.id, modalWatch()?.season);
+  loadCast(type, item.id, data);
+  loadRelated(type, item.id, data);
 
   const tvSel = $('tv-selectors');
   const drEl  = $('modal-release');
@@ -2806,15 +2833,69 @@ async function renderTitle(item) {
     pickerGen++; tvFilling = false; tvLoad = null;
     tvSel.style.display = 'none';
     drEl.style.display = 'flex';
-    fetchReleaseBadges(item.id);
-    loadRuntime(item.id);
+    loadReleaseBadges(item, data);
+    loadRuntime(item.id, data);
   } else {
     tvSel.style.display = 'block';
     drEl.style.display = 'none';
     // The card opens now; the pickers fill in when TMDB answers, and Play waits for them
-    tvLoad = loadTvSeasons(item.id).then(paintResume);
+    tvLoad = loadTvSeasons(item.id, data).then(paintResume);
     paintResume();
   }
+}
+
+/* ─── TITLE DATA (modal) ───
+   Everything a card waits for comes in one request, so its sections fill in
+   together; until then they show placeholders of the same size. Kept for the
+   session, trimmed to what the card shows. A show's season is the one its
+   pickers open on. */
+const titleLoads = {};   // type-id → promise of { runtime, collection, cast, similar }
+function fetchTitle(type, id, season = 1) {
+  const key = `${type}-${id}`;
+  if (!titleLoads[key]) {
+    const inSeason = `season/${season}`;
+    // aggregate_credits covers every season of a show; credits only the latest
+    const extra = type === 'movie' ? 'release_dates,credits,recommendations' : `aggregate_credits,recommendations,${inSeason}`;
+    titleLoads[key] = tmdb(`/${type}/${id}?append_to_response=${extra}`).then(d => {
+      if (!d || !d.id) throw new Error('title not found');
+      const { release_dates, credits, aggregate_credits, recommendations, [inSeason]: episodes, ...details } = d;
+      if (type === 'movie') {
+        if (release_dates?.results) digitalCache[id] ||= Promise.resolve(earliestReleases(release_dates));
+      } else {
+        tvDetails[id] = details;
+        if (episodes?.episodes) seasonCache[`${id}-${season}`] = episodes;
+      }
+      return {
+        runtime: details.runtime || 0,
+        collection: details.belongs_to_collection?.id || 0,
+        cast: ((credits || aggregate_credits)?.cast || []).slice(0, 20).map(c => ({
+          id: c.id,
+          name: c.name,
+          photo: poster(c.profile_path, 'w185'),
+          character: c.character ?? c.roles?.[0]?.character ?? '',
+        })),
+        similar: similarEntry(`/${type}/${id}/recommendations`, recommendations, type, id),
+      };
+    });
+    titleLoads[key].catch(() => { delete titleLoads[key]; });   // retry after a failed fetch
+  }
+  return titleLoads[key];
+}
+
+// False once the modal has closed or moved on to another title
+const isOpenTitle = (type, id) => currentModalItem?.id === id && currentModalItem.media_type === type;
+
+/* ─── PLACEHOLDERS ─── */
+const castSkeleton = `
+  <div class="cast-sk" aria-hidden="true">
+    <div class="cast-photo"></div>
+    <div class="cast-name"><span class="sk sk-line">First Lastname</span></div>
+    <div class="cast-character"><span class="sk sk-line">Character</span></div>
+  </div>`;
+const posterSkeleton = '<div class="skeleton" aria-hidden="true"></div>';
+function showSkeletons(el, html, count) {
+  el.innerHTML = html.repeat(count);
+  el.classList.add('sk-pulse');
 }
 
 /* ─── PERSON VIEW (modal) ─── */
@@ -2843,12 +2924,46 @@ function personAppearances(p) {
   return [...byKey.values()].sort((a, b) => (b.item.vote_count || 0) - (a.item.vote_count || 0));
 }
 
+const initialsOf = name => (name || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('');
+
+// The small photo, already loaded in the list, sits under the large one until that arrives
+function personPhoto(name, large, small) {
+  const under = small ? ` style="background:url('${esc(small)}') center/cover"` : '';
+  return large || small
+    ? `<img class="person-photo" src="${esc(large || small)}" alt="${esc(name)}"${under}>`
+    : `<div class="person-photo cast-photo-placeholder">${esc(initialsOf(name))}</div>`;
+}
+
+function personSkeleton(entry) {
+  const line = width => `<span class="sk sk-line" style="width:${width}"></span>`;
+  return `
+    <div class="person-hero">
+      <div class="person-head">
+        ${personPhoto(entry.name, null, entry.photo)}
+        <div style="flex:1;min-width:0">
+          <h2 class="person-name">${esc(entry.name)}</h2>
+          <div class="sk-pulse" aria-hidden="true">
+            <div class="person-fact">${line('22rem')}</div>
+            <div class="person-fact">${line('15rem')}</div>
+          </div>
+        </div>
+      </div>
+      <div class="person-bio sk-pulse" style="display:block" aria-hidden="true">${['100%', '97%', '100%', '94%', '60%'].map(line).join('<br>')}</div>
+      <div class="person-bio-more" style="visibility:hidden">Read more</div>
+    </div>
+    <div class="person-credits">
+      <div class="person-section-title">Appearances</div>
+      <div class="grid person-grid sk-pulse" aria-hidden="true">${`
+        <div>${posterSkeleton}<div class="appearance-role"><span class="sk sk-line">as Character</span></div></div>`.repeat(10)}</div>
+    </div>`;
+}
+
 async function renderPerson(entry) {
   const el = $('person-content');
-  el.innerHTML = '<div class="spinner-wrap" style="padding-top:6rem"><div class="spinner"></div></div>';
   try {
     let p = personCache[entry.id];
     if (!p) {
+      el.innerHTML = personSkeleton(entry);
       p = await tmdb(`/person/${entry.id}?append_to_response=combined_credits`);
       if (!p || !p.name) throw new Error('person not found');
       personCache[entry.id] = p;
@@ -2858,7 +2973,6 @@ async function renderPerson(entry) {
     const apps  = personAppearances(p);
     const photo = poster(p.profile_path, 'h632');
     const bg    = apps.map(a => backdrop(a.item.backdrop_path)).find(Boolean);
-    const initials = p.name.split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('');
 
     const facts = [];
     if (p.birthday) {
@@ -2875,9 +2989,7 @@ async function renderPerson(entry) {
       <div class="person-hero">
         <div class="person-hero-bg" ${bg ? `style="background-image:url('${bg}')"` : ''}></div>
         <div class="person-head">
-          ${photo
-            ? `<img class="person-photo" src="${photo}" alt="${esc(p.name)}">`
-            : `<div class="person-photo cast-photo-placeholder">${esc(initials)}</div>`}
+          ${personPhoto(p.name, photo, entry.photo)}
           <div>
             <h2 class="person-name">${esc(p.name)}</h2>
             ${facts.map(f => `<div class="person-fact">${esc(f)}</div>`).join('')}
@@ -2917,34 +3029,20 @@ async function renderPerson(entry) {
 }
 
 /* ─── RUNTIME (modal) ─── */
-// Full /movie details, cached: the runtime and the collection both come from it
-const movieDetailsCache = {};
-function fetchMovieDetails(id) {
-  if (!movieDetailsCache[id]) {
-    movieDetailsCache[id] = tmdb(`/movie/${id}`).then(m => {
-      if (!m || !m.id) throw new Error('movie not found');
-      return m;
-    });
-    movieDetailsCache[id].catch(() => { delete movieDetailsCache[id]; });   // retry after a failed fetch
-  }
-  return movieDetailsCache[id];
-}
-
 const fmtRuntime = min => {
   const h = Math.floor(min / 60), m = min % 60;
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 };
 
 // Shown only when TMDB knows it (unreleased films often have 0)
-async function loadRuntime(movieId) {
-  try {
-    const m = await fetchMovieDetails(movieId);
-    if (currentModalItem?.id !== movieId) return;   // the modal moved on to another title
-    const el = $('modal-runtime');
-    if (!el || !(m.runtime > 0)) return;
-    el.textContent = fmtRuntime(m.runtime);
-    el.style.display = '';
-  } catch {}
+async function loadRuntime(id, data) {
+  const { runtime } = await data.catch(() => ({}));
+  const el = $('modal-runtime');
+  if (!el || !isOpenTitle('movie', id)) return;
+  if (!(runtime > 0)) { el.remove(); return; }
+  el.className = '';
+  el.removeAttribute('aria-hidden');
+  el.textContent = fmtRuntime(runtime);
 }
 
 /* ─── RELEASE DATE BADGES (modal) ─── */
@@ -2976,62 +3074,53 @@ function paintReleaseBadge(el, dates, options, noneText, noneCls) {
   el.innerHTML = `<span class="dr-dot"></span>${noneText}`;
 }
 
-async function fetchReleaseBadges(movieId) {
+async function loadReleaseBadges(item, data) {
+  const box = $('modal-release');
   const th = $('modal-theatrical-release');
   const dg = $('modal-digital-release');
-  for (const el of [th, dg]) { el.style.display = ''; el.className = 'dr-badge dr-loading'; el.innerHTML = ''; }
-  try {
-    const dates = await fetchReleaseDates(movieId);
-    if (currentModalItem?.id !== movieId) return;   // the modal moved on to another title
-    paintReleaseBadge(th, dates, RELEASE_BADGES.theatrical, 'No Theatrical Release Date', 'dr-none');
-    paintReleaseBadge(dg, dates, RELEASE_BADGES.home, 'No Digital Release Date', 'dr-missing');
-  } catch {
-    if (currentModalItem?.id !== movieId) return;
-    for (const el of [th, dg]) el.style.display = 'none';
+  // Placeholders hold the likely text, unseen, so they're about the size of the real badges
+  const future = new Date(item.release_date) > new Date();
+  const likely = ([opt]) => `<span class="dr-dot"></span>${future ? opt.future : opt.past} · ${fmtShortDate(item.release_date || '2000-09-30')}`;
+  for (const [el, options] of [[th, RELEASE_BADGES.theatrical], [dg, RELEASE_BADGES.home]]) {
+    el.style.display = '';
+    el.className = 'dr-badge dr-loading';
+    el.innerHTML = likely(options);
   }
+  box.classList.add('sk-pulse');
+  box.setAttribute('aria-hidden', 'true');
+  let dates = null;
+  try {
+    if (!digitalCache[item.id]) await data;   // brings them along
+    dates = await fetchReleaseDates(item.id);
+  } catch {}
+  if (!isOpenTitle('movie', item.id)) return;
+  box.classList.remove('sk-pulse');
+  box.removeAttribute('aria-hidden');
+  if (!dates) { for (const el of [th, dg]) el.style.display = 'none'; return; }
+  paintReleaseBadge(th, dates, RELEASE_BADGES.theatrical, 'No Theatrical Release Date', 'dr-none');
+  paintReleaseBadge(dg, dates, RELEASE_BADGES.home, 'No Digital Release Date', 'dr-missing');
 }
 
 /* ─── CAST (modal) ─── */
-const castCache = {};
-
-async function loadCast(type, id) {
+async function loadCast(type, id, data) {
   const wrap = $('modal-cast');
   const sc   = $('cast-scroller');
-  wrap.style.display = 'none';
-  sc.innerHTML = '';
+  showSkeletons(sc, castSkeleton, 9);
+  sc.scrollLeft = 0;
+  wrap.style.display = '';
 
-  const cacheKey = `${type}-${id}`;
-  try {
-    let cast = castCache[cacheKey];
-    if (!cast) {
-      // aggregate_credits covers every season of a show; /credits only the latest
-      const data = await tmdb(type === 'movie' ? `/movie/${id}/credits` : `/tv/${id}/aggregate_credits`);
-      cast = (data.cast || []).slice(0, 20).map(c => ({
-        id: c.id,
-        name: c.name,
-        photo: poster(c.profile_path, 'w185'),
-        character: c.character ?? c.roles?.[0]?.character ?? '',
-      }));
-      castCache[cacheKey] = cast;
-    }
-    // A different title may have been opened while this was loading
-    if (!currentModalItem || currentModalItem.id !== id || currentModalItem.media_type !== type) return;
-    if (!cast.length) return;
-
-    sc.innerHTML = cast.map(c => {
-      const initials = (c.name || '').split(' ').map(w => w[0]).filter(Boolean).slice(0, 2).join('');
-      return `
-        <div class="cast-member" data-id="${c.id}">
-          ${c.photo
-            ? `<img class="cast-photo" src="${c.photo}" alt="${esc(c.name)}" loading="lazy">`
-            : `<div class="cast-photo cast-photo-placeholder">${esc(initials)}</div>`}
-          <div class="cast-name">${esc(c.name)}</div>
-          ${c.character ? `<div class="cast-character">${esc(c.character)}</div>` : ''}
-        </div>`;
-    }).join('');
-    wrap.style.display = '';
-    sc.scrollLeft = 0;
-  } catch {}
+  const { cast = [] } = await data.catch(() => ({}));
+  if (!isOpenTitle(type, id)) return;
+  sc.classList.remove('sk-pulse');
+  if (!cast.length) wrap.style.display = 'none';
+  sc.innerHTML = cast.map(c => `
+    <div class="cast-member" data-id="${c.id}">
+      ${c.photo
+        ? `<img class="cast-photo" src="${c.photo}" alt="${esc(c.name)}" loading="lazy">`
+        : `<div class="cast-photo cast-photo-placeholder">${esc(initialsOf(c.name))}</div>`}
+      <div class="cast-name">${esc(c.name)}</div>
+      ${c.character ? `<div class="cast-character">${esc(c.character)}</div>` : ''}
+    </div>`).join('');
 }
 
 {
@@ -3041,98 +3130,94 @@ async function loadCast(type, id) {
   castWrap.addEventListener('mouseenter', () => castWrap.classList.toggle('static', sc.scrollWidth <= sc.clientWidth + 1));
   sc.addEventListener('click', e => {
     const m = e.target.closest('.cast-member');
-    if (m && m.dataset.id) openPerson(+m.dataset.id);
+    if (m && m.dataset.id) openPerson(m);
   });
   const step = () => Math.max(sc.clientWidth * 0.82, 200);
   $('modal-cast').querySelector('.arrow.left').addEventListener('click', () => sc.scrollBy({ left: -step(), behavior: 'smooth' }));
   $('modal-cast').querySelector('.arrow.right').addEventListener('click', () => sc.scrollBy({ left:  step(), behavior: 'smooth' }));
 }
 
-/* ─── SIMILAR TITLES (modal) ───
-   TMDB's recommendations (what people who liked this also watched) match far
-   better than /similar (shared genres and keywords), which only fills in when
-   a title has no recommendations. Opening one pushes it like a cast member.
-   Movies already in the collection above are left out, and when that (or
-   missing posters) leaves fewer than 20, TMDB's second page tops it up. */
-const similarCache = {};   // type-id → { path, more, items }
+/* ─── SIMILAR TITLES AND COLLECTION (modal) ───
+   Similar: TMDB's recommendations (what people who liked this also watched)
+   match far better than /similar (shared genres and keywords), which only fills
+   in when a title has no recommendations. Opening one pushes it like a cast
+   member. Movies already in the collection are left out, and when that (or
+   missing posters) leaves fewer than 20, TMDB's second page tops it up.
 
-async function loadSimilar(type, id, collectionIds) {
-  const wrap = $('modal-similar');
-  const grid = $('similar-grid');
-  wrap.style.display = 'none';
-  grid.innerHTML = '';
-
-  const cacheKey = `${type}-${id}`;
-  const usable = results => (results || [])
-    .filter(r => r.poster_path && r.id !== id)
-    .map(r => ({ ...r, media_type: r.media_type || type }));
-  try {
-    let entry = similarCache[cacheKey];
-    if (!entry) {
-      let path = `/${type}/${id}/recommendations`;
-      let data = await tmdb(path);
-      if (!data?.results?.length) { path = `/${type}/${id}/similar`; data = await tmdb(path); }
-      entry = similarCache[cacheKey] = { path, more: (data?.total_pages || 1) > 1, items: usable(data?.results) };
-    }
-    const inCollection = await collectionIds;
-    const kept = () => entry.items.filter(r => !inCollection.has(r.id));
-    if (kept().length < 20 && entry.more) {
-      entry.more = false;
-      try {
-        const data = await tmdb(`${entry.path}?page=2`);
-        const seen = new Set(entry.items.map(r => r.id));
-        entry.items.push(...usable(data?.results).filter(r => !seen.has(r.id)));
-      } catch {}
-    }
-    // A different title may have been opened while this was loading
-    if (!currentModalItem || currentModalItem.id !== id || currentModalItem.media_type !== type) return;
-    const items = kept().slice(0, 20);
-    if (!items.length) return;
-
-    grid.replaceChildren(...items.map(it => makeCard(it)));
-    wrap.style.display = '';
-  } catch {}
-}
-
-/* ─── COLLECTION (modal) ───
-   A movie in a TMDB collection (a franchise or series of films) lists every
-   film in it with a date, oldest first, the open one ringed. Shows have none.
-   Resolves to the ids shown, so Similar Titles can leave them out. */
-const movieCollection = {};   // movie id → collection id, 0 when it has none
+   Collection: a movie in a TMDB collection (a franchise or series of films)
+   lists every film in it with a date, oldest first, the open one ringed. Shows
+   have none, nor do most movies, so it gets no placeholder: it sits above the
+   similar titles, whose placeholders stay until both are known. */
 const collectionCache = {};
 
-async function loadCollection(type, id) {
-  const wrap = $('modal-collection');
-  const grid = $('collection-grid');
-  wrap.style.display = 'none';
-  grid.innerHTML = '';
-  if (type !== 'movie') return new Set();
+// path: the list it came from; more: whether that has a second page still to fetch
+function similarEntry(path, data, type, id) {
+  return {
+    path,
+    more: (data?.total_pages || 1) > 1,
+    items: (data?.results || [])
+      .filter(r => r.poster_path && r.id !== id)
+      .map(r => ({ ...r, media_type: r.media_type || type })),
+  };
+}
 
-  try {
-    let cid = movieCollection[id];
-    if (cid === undefined) {
-      const m = await fetchMovieDetails(id);
-      cid = movieCollection[id] = m.belongs_to_collection?.id || 0;
-    }
-    if (!cid) return new Set();
-    let col = collectionCache[cid];
-    if (!col) {
-      const d = await tmdb(`/collection/${cid}`);
-      if (!d || !Array.isArray(d.parts)) throw new Error('collection not found');
-      // Films with no date yet are mostly rumours, so they're left out
-      col = collectionCache[cid] = {
-        name: d.name || 'Collection',
-        parts: d.parts.filter(x => x.release_date)
-          .sort((a, b) => a.release_date.localeCompare(b.release_date))
-          .map(x => ({ ...x, media_type: 'movie' })),
-      };
-    }
-    // A different title may have been opened while this was loading
-    if (!currentModalItem || currentModalItem.id !== id || currentModalItem.media_type !== type) return new Set();
-    if (col.parts.length < 2) return new Set();
+async function similarTitles(type, id, title, leaveOut) {
+  if (!title.similar.items.length && title.similar.path.endsWith('/recommendations')) {
+    const path = `/${type}/${id}/similar`;
+    title.similar = similarEntry(path, await tmdb(path), type, id);
+  }
+  const entry = title.similar;
+  const kept = () => entry.items.filter(r => !leaveOut.has(r.id));
+  if (kept().length < 20 && entry.more) {
+    entry.more = false;
+    try {
+      const { items } = similarEntry(entry.path, await tmdb(`${entry.path}?page=2`), type, id);
+      const seen = new Set(entry.items.map(r => r.id));
+      entry.items.push(...items.filter(r => !seen.has(r.id)));
+    } catch {}
+  }
+  return kept().slice(0, 20);
+}
 
-    $('collection-name').textContent = col.name;
-    grid.replaceChildren(...col.parts.map(x => {
+async function fetchCollection(cid) {
+  if (!collectionCache[cid]) {
+    const d = await tmdb(`/collection/${cid}`);
+    if (!d || !Array.isArray(d.parts)) throw new Error('collection not found');
+    // Films with no date yet are mostly rumours, so they're left out
+    collectionCache[cid] = {
+      name: d.name || 'Collection',
+      parts: d.parts.filter(x => x.release_date)
+        .sort((a, b) => a.release_date.localeCompare(b.release_date))
+        .map(x => ({ ...x, media_type: 'movie' })),
+    };
+  }
+  return collectionCache[cid];
+}
+
+async function loadRelated(type, id, data) {
+  const colWrap = $('modal-collection'), colGrid = $('collection-grid');
+  const simWrap = $('modal-similar'),    simGrid = $('similar-grid');
+  colWrap.style.display = 'none';
+  colGrid.innerHTML = '';
+  showSkeletons(simGrid, posterSkeleton, 10);
+  simWrap.style.display = '';
+
+  const title = await data.catch(() => null);
+  let parts = [], name = '', similar = [];
+  if (title?.collection) {
+    try {
+      const col = await fetchCollection(title.collection);
+      if (col.parts.length > 1) ({ name, parts } = col);
+    } catch {}
+  }
+  if (title) {
+    try { similar = await similarTitles(type, id, title, new Set(parts.map(x => x.id))); } catch {}
+  }
+  if (!isOpenTitle(type, id)) return;
+
+  if (parts.length) {
+    $('collection-name').textContent = name;
+    colGrid.replaceChildren(...parts.map(x => {
       const card = makeCard(x);
       if (x.id === id) {
         card.classList.add('is-current');
@@ -3140,9 +3225,11 @@ async function loadCollection(type, id) {
       }
       return card;
     }));
-    wrap.style.display = '';
-    return new Set(col.parts.map(x => x.id));
-  } catch { return new Set(); }
+    colWrap.style.display = '';
+  }
+  simGrid.classList.remove('sk-pulse');
+  simGrid.replaceChildren(...similar.map(it => makeCard(it)));
+  if (!similar.length) simWrap.style.display = 'none';
 }
 
 // The open movie's card does nothing (its My List button still works)
@@ -3152,14 +3239,14 @@ $('collection-grid').addEventListener('click', e => {
 
 const seasonCache = {};
 
-async function loadTvSeasons(id) {
+async function loadTvSeasons(id, data) {
   const gen = ++pickerGen;
   tvFilling = true;
-  try { await fillTvPickers(id, gen); }
+  try { await fillTvPickers(id, gen, data); }
   finally { if (gen === pickerGen) tvFilling = false; }
 }
 
-async function fillTvPickers(id, gen) {
+async function fillTvPickers(id, gen, data) {
   const seasonSel  = $('season-select');
   const episodeSel = $('episode-select');
   seasonSel.innerHTML  = '<option>Loading…</option>';
@@ -3167,17 +3254,10 @@ async function fillTvPickers(id, gen) {
   const watch = modalWatch();
 
   try {
-    let details = tvDetails[id];
-    if (!details) {
-      // The season the card opens on comes in the same request
-      const first = watch?.season || 1, extra = `season/${first}`;
-      details = await tmdb(`/tv/${id}?append_to_response=${extra}`);
-      if (details[extra]?.episodes) seasonCache[`${id}-${first}`] = details[extra];
-      delete details[extra];
-      tvDetails[id] = details;
-    }
+    // The season the card opens on comes with the rest of the card's data
+    if (!tvDetails[id] || !seasonCache[`${id}-${watch?.season || 1}`]) await data;
     if (gen !== pickerGen) return;
-    const seasons = (details.seasons || []).filter(s => s.season_number > 0);
+    const seasons = (tvDetails[id].seasons || []).filter(s => s.season_number > 0);
     seasonSel.innerHTML = seasons.map(s =>
       `<option value="${s.season_number}" data-eps="${s.episode_count}">Season ${s.season_number} &nbsp;·&nbsp; ${s.episode_count} ep</option>`
     ).join('') || '<option value="1">Season 1</option>';
@@ -3358,8 +3438,10 @@ async function doSearch(q) {
   $('main').style.display = 'none';
   $('hero').style.display = 'none';
   $('search-term').textContent = `"${q}"`;
-  $('search-spinner').style.display = 'flex';
-  $('search-grid').innerHTML = '';
+  const grid = $('search-grid');
+  const people = currentFilter === 'person';
+  grid.classList.toggle('people-grid', people);
+  showSkeletons(grid, people ? castSkeleton : posterSkeleton, 20);
   $('sr-people').hidden = $('sr-titles-label').hidden = true;
   $('search-empty').style.display = 'none';
   $('search-count').textContent = '';
@@ -3383,10 +3465,10 @@ async function doSearch(q) {
     searchResults = unique.filter(r => r.media_type === 'movie' || r.media_type === 'tv');
     // People without a photo are mostly obscure crew: they'd only clutter the results
     searchPeople = unique.filter(r => r.media_type === 'person' && r.profile_path);
-    $('search-spinner').style.display = 'none';
     renderSearchResults();
   } catch {
-    $('search-spinner').style.display = 'none';
+    grid.innerHTML = '';
+    grid.classList.remove('sk-pulse');
     $('search-empty').style.display = 'block';
   }
 }
@@ -3406,6 +3488,7 @@ function personCard(p) {
 function renderSearchResults() {
   const grid = $('search-grid');
   grid.innerHTML = '';
+  grid.classList.remove('sk-pulse');
   const peopleTab = currentFilter === 'person';
   grid.classList.toggle('people-grid', peopleTab);
   const showRow = currentFilter === 'all' && searchPeople.length > 0;
@@ -3435,7 +3518,7 @@ function renderSearchResults() {
 
 $('search-results-section').addEventListener('click', e => {
   const card = e.target.closest('.person-card');
-  if (card) openPerson(+card.dataset.id);
+  if (card) openPerson(card);
 });
 
 document.querySelectorAll('.filter-tab').forEach(tab => {
