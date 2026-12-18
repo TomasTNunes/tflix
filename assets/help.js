@@ -29,7 +29,7 @@ const TFLIX_FAQ = [
   ['Can I watch on a TV?',
    'Yes. The Android app also runs on Android TV and works with the remote: the arrows move around and OK selects. Get it from <b>Get Apps</b> in the profile menu.'],
   ['What is TV Mode?',
-   'It makes TFLIX easier to use with a remote, or with just the arrow keys and Enter. Hold <b>OK</b> on a poster to add it to My List or take it out, and press down on a <b>Continue Watching</b> card to see its details or remove it. In the Android TV app it also gives you a cursor inside the player. Turn it on or off in the profile menu. It only changes the device you set it on, and it starts turned on for Android TV.'],
+   'It makes TFLIX easier to use with a remote, or with just the arrow keys and Enter. Hold <b>OK</b> on a poster to add it to My List or take it out, and press down on a <b>Continue Watching</b> card to see its details or remove it. In the Android TV app it also lets the remote use the player: <b>OK</b> pauses, left and right skip, up and down bring up its buttons, and holding <b>OK</b> gives you a cursor instead. Turn it on or off in the profile menu. It only changes the device you set it on, and it starts turned on for Android TV.'],
   ['How do I update the app?',
    'When a new version is out, the app shows a notice and the profile icon gets a yellow dot. Open <b>Get Apps</b>, press <b>Update</b> and install it over the old version. There\'s no need to uninstall.'],
   ['A warning blocks the app from installing',

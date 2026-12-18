@@ -110,29 +110,4 @@
     window.addEventListener('mousemove', function (e) { report(isClickable(e.target)); }, true);
     window.addEventListener('mouseout', function (e) { if (!e.relatedTarget) report(false); }, true);
   }
-
-  /* The TV remote's media keys (MainActivity sends these down to the embed). The
-     video may be in a nested iframe, so each frame also passes them further in.
-     Some players relay every message to their own iframes as well, so one key
-     press can arrive several times: each press has an id, and repeats are ignored. */
-  var SKIP_SECONDS = 10;
-  window.addEventListener('message', function (e) {
-    var command = e.data && e.data.tflixPlayer;
-    if (!command || e.source !== window.parent) return;
-    if (window.__tflixLastPress === e.data.press) return;
-    window.__tflixLastPress = e.data.press;
-    var video = null, largest = 0;
-    document.querySelectorAll('video').forEach(function (v) {
-      var r = v.getBoundingClientRect(), area = r.width * r.height;
-      if (area > largest) { largest = area; video = v; }
-    });
-    if (video) {
-      if (command === 'toggle') { if (video.paused) video.play(); else video.pause(); }
-      else if (command === 'play') video.play();
-      else if (command === 'pause') video.pause();
-      else if (command === 'forward') video.currentTime += SKIP_SECONDS;
-      else if (command === 'rewind') video.currentTime -= SKIP_SECONDS;
-    }
-    for (var i = 0; i < window.frames.length; i++) window.frames[i].postMessage(e.data, '*');
-  });
 })();

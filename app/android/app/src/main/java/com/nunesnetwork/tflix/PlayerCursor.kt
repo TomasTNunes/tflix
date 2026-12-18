@@ -1,22 +1,25 @@
 /* ───────────────────────────────────────────────────────────────
-   TFLIX Android TV — a remote-driven cursor for the stream players
+   TFLIX Android TV — the remote on the stream players
 
    The players live in cross-origin iframes, so the site's key navigation
-   can highlight one but never reach its buttons, and each server's
-   player is different. So on TVs the remote drives a pointer instead,
-   and the app sends real touches wherever it points — that works on
-   any player, for any button.
+   can highlight one but never reach its buttons. So on TVs the app takes
+   the remote while it's on the player:
 
-     A stream page opens            highlight the player, turn it on
-     OK on the highlighted player   turn the cursor on
-     OK on a server card            pick that server, then turn it on
-     Arrows                         move it (hold to go faster)
-     OK                             tap
-     Back                           leave fullscreen, then turn it off
+     A stream page opens            highlight the player, go into it
+     OK on the highlighted player   go into it
+     OK on a server card            pick that server, then go into it
+     Arrows and OK                  the player's buttons (PlayerButtons.kt)
+     Hold OK                        change to the cursor, and back
+     Back                           leave fullscreen, then the player
+
+   The cursor is for what the buttons don't reach: the remote drives a
+   pointer, and the app sends real touches wherever it points, which works on
+   any player. It also comes on by itself where no buttons are found, and then
+   leaves when it fades. It brightens over anything clickable (embed-guard.js
+   tells it, from inside the embed).
 
    Only with the site's TV Mode on (profile menu; on by default on TVs).
-   While the cursor's off, the remote works as it always did. The cursor brightens
-   over anything clickable (embed-guard.js tells it, from inside the embed).
+   Outside the player, the remote works as it always did.
    ─────────────────────────────────────────────────────────────── */
 
 package com.nunesnetwork.tflix
@@ -64,7 +67,12 @@ class PlayerCursor(
         const val MAX_HOLD_REPEATS = 16
         const val HIDE_AFTER_MS = 3000L
         const val TAP_MS = 50L
-        const val HINT_MS = 5000L
+        const val HINT_MS = 6000L
+        const val HOLD_OK_MS = 600L
+        const val BUTTONS_AWAKE_MS = 6000L   // a player's controls are kept up this long after a key…
+        const val NUDGE_MS = 1000L           // …by moving the mouse this often
+        const val BUTTONS_HINT = "OK pauses  ·  ◀ 15 s  ·  30 s ▶  ·  ▲▼ buttons  ·  Hold OK for the cursor"
+        const val CURSOR_HINT = "Arrows move the cursor  ·  OK clicks  ·  Hold OK for the buttons"
         const val AFTER_SERVER_PICK_MS = 250L
         const val READY_CHECK_MS = 250L      // a new stream page: how often to check it's laid out
         const val MAX_READY_CHECKS = 16      // ~4 s, then go ahead anyway
@@ -85,13 +93,16 @@ class PlayerCursor(
     private val density = resources.displayMetrics.density
     private val tipInset = TIP_INSET_DP * density
 
-    private val cursorBounds = RectF()   // where the cursor may go, in window pixels
+    val bounds = RectF()                 // the player, in window pixels
     private var cursorX = 0f
     private var cursorY = 0f
     private var fullscreenView: View? = null   // the player's fullscreen, while it's on
 
-    var active = false
+    var active = false                   // the remote is on the player…
         private set
+    private var cursorOn = false         // …moving the cursor, rather than between its buttons
+    private var cursorOnByItself = false
+    private val buttons = PlayerButtons(activity, webView, this)
 
     /* ─── Drawing: a teardrop with its tip at the pointing spot ───
        A circle down-right of the tip, joined to the tip by the two straight
@@ -175,7 +186,6 @@ class PlayerCursor(
 
     /* ─── The hint shown when the cursor turns on ─── */
     private val hint = TextView(activity).apply {
-        text = "Arrows move the cursor  ·  OK clicks  ·  Back leaves"
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         val horizontal = (22 * density).toInt()
@@ -195,8 +205,9 @@ class PlayerCursor(
     // Faded, the mouse leaves the player too, so players that keep their
     // controls up while a mouse is over them (Bard) hide them like the others.
     private val hide = Runnable {
-        animate().alpha(0f).setDuration(400)
         sendHoverOutside()
+        animate().alpha(0f).setDuration(400)
+        if (cursorOnByItself) showCursor(false)
     }
 
     init {
@@ -241,15 +252,77 @@ class PlayerCursor(
             KeyEvent.KEYCODE_DPAD_DOWN -> { dx = 0; dy = 1 }
             else -> {
                 if (!isOk) return false
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) tap()
+                onOk(event)
                 return true
             }
         }
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        if (!cursorOn) {
+            buttons.onArrow(dx, dy, event)
+        } else {
             val step = (STEP_DP + min(event.repeatCount, MAX_HOLD_REPEATS) * STEP_GROWTH_DP) * density
             moveTo(cursorX + dx * step, cursorY + dy * step)
         }
         return true
+    }
+
+    fun handleMediaKey(event: KeyEvent): Boolean = buttons.onMediaKey(event)
+
+    /* A short OK acts when it's let go, as it may still turn out to be a held one. */
+    private var okIsDown = false
+    private val onOkHeld = Runnable {
+        okIsDown = false
+        cursorOnByItself = false
+        showCursor(!cursorOn)
+        say(if (cursorOn) CURSOR_HINT else BUTTONS_HINT, HINT_MS)
+    }
+    private fun onOk(event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            okIsDown = true
+            postDelayed(onOkHeld, HOLD_OK_MS)
+        } else if (event.action == KeyEvent.ACTION_UP && okIsDown) {
+            forgetOk()
+            if (cursorOn) tap() else buttons.onOk()
+        }
+    }
+    private fun forgetOk() {
+        okIsDown = false
+        removeCallbacks(onOkHeld)
+    }
+
+    /* ─── Between the buttons and the cursor ─── */
+    private fun showCursor(on: Boolean) {
+        if (cursorOn == on) return
+        cursorOn = on
+        if (on) {
+            removeCallbacks(keepMoving)
+            buttons.leave()
+            visibility = VISIBLE
+            bringOnTop()
+            moveTo(bounds.centerX(), bounds.centerY())
+        } else {
+            removeCallbacks(hide)
+            animate().cancel()
+            visibility = GONE
+            setOverClickable(false)
+            sendHoverOutside()
+        }
+    }
+
+    /* PlayerButtons found nothing to go to. */
+    fun takeOver() {
+        if (!active || cursorOn) return
+        cursorOnByItself = true
+        showCursor(true)
+        say(CURSOR_HINT, HINT_MS)
+    }
+
+    /* What embed-guard.js and player-buttons.js say, from inside the player. */
+    fun onMessage(data: String) {
+        when {
+            data == "clickable" || data == "plain" -> setOverClickable(data == "clickable")
+            active && !cursorOn -> buttons.onMessage(data)
+        }
     }
 
     /* ─── Turning it on and off ─── */
@@ -331,10 +404,8 @@ class PlayerCursor(
         readPlayerBounds(HIGHLIGHTED_PLAYER) { found ->
             if (!found || active) return@readPlayerBounds
             active = true
-            visibility = VISIBLE
             bringOnTop()
-            moveTo(cursorBounds.centerX(), cursorBounds.centerY())
-            showHint()
+            say(BUTTONS_HINT, HINT_MS)
         }
     }
 
@@ -343,10 +414,11 @@ class PlayerCursor(
         removeCallbacks(checkStreamPageReady)
         if (!active) return
         active = false
-        removeCallbacks(hide)
-        animate().cancel()
-        visibility = GONE
-        setOverClickable(false)
+        forgetOk()
+        cursorOnByItself = false
+        showCursor(false)
+        removeCallbacks(keepMoving)
+        buttons.leave()
         hideHintNow()
         sendHoverOutside()
         sendHover(MotionEvent.ACTION_HOVER_EXIT)
@@ -354,12 +426,13 @@ class PlayerCursor(
         webView.evaluateJavascript("if (document.activeElement) document.activeElement.blur(); window.focus();", null)
     }
 
-    private fun showHint() {
+    fun say(text: String, forMs: Long) {
+        hint.text = text
         hint.removeCallbacks(hideHint)
         hint.animate().cancel()
         hint.alpha = 1f
         hint.visibility = VISIBLE
-        hint.postDelayed(hideHint, HINT_MS)
+        hint.postDelayed(hideHint, forMs)
     }
 
     private fun hideHintNow() {
@@ -375,11 +448,16 @@ class PlayerCursor(
         bringOnTop()
         if (view != null) {
             val root = activity.window.decorView
-            cursorBounds.set(0f, 0f, root.width.toFloat(), root.height.toFloat())
-            moveTo(cursorX, cursorY)
+            bounds.set(0f, 0f, root.width.toFloat(), root.height.toFloat())
+            onBoundsChanged()
         } else {
-            readPlayerBounds(PLAYER) { moveTo(cursorX, cursorY) }
+            readPlayerBounds(PLAYER) { onBoundsChanged() }
         }
+    }
+
+    private fun onBoundsChanged() {
+        if (!active) return
+        if (cursorOn) moveTo(cursorX, cursorY) else buttons.drawRing()
     }
 
     private fun bringOnTop() {
@@ -408,7 +486,7 @@ class PlayerCursor(
             }
             val inWindow = IntArray(2).also { webView.getLocationInWindow(it) }
             val scale = parts[4]
-            cursorBounds.set(
+            bounds.set(
                 inWindow[0] + parts[0] * scale,
                 inWindow[1] + parts[1] * scale,
                 inWindow[0] + parts[2] * scale,
@@ -421,13 +499,56 @@ class PlayerCursor(
     /* ─── Moving and tapping ─── */
     private fun moveTo(x: Float, y: Float) {
         // Keep the tip a little inside, so it can still reach the player's edge buttons.
-        cursorX = x.coerceIn(cursorBounds.left, cursorBounds.right - 1)
-        cursorY = y.coerceIn(cursorBounds.top, cursorBounds.bottom - 1)
+        cursorX = x.coerceIn(bounds.left, bounds.right - 1)
+        cursorY = y.coerceIn(bounds.top, bounds.bottom - 1)
         translationX = cursorX - tipInset
         translationY = cursorY - tipInset
         wake()
         // Players show their controls when a mouse moves over them.
         sendHover(MotionEvent.ACTION_HOVER_MOVE)
+    }
+
+    /* For the buttons: the same mouse and touch, without the cursor showing. */
+    fun hoverAt(x: Float, y: Float) {
+        cursorX = x.coerceIn(bounds.left, bounds.right - 1)
+        cursorY = y.coerceIn(bounds.top, bounds.bottom - 1)
+        keepAwake()
+    }
+
+    /* Players hide their controls 2 or 3 seconds after the mouse stops, too soon
+       to look for a button: for a while after each key, it keeps moving by a pixel. */
+    private var nudge = 1f
+    private var awakeUntil = 0L
+    private val keepMoving = object : Runnable {
+        override fun run() {
+            if (!active || cursorOn) return
+            if (SystemClock.uptimeMillis() >= awakeUntil) {
+                sendHoverOutside()
+                return
+            }
+            nudge = -nudge
+            cursorX = (cursorX + nudge).coerceIn(bounds.left, bounds.right - 1)
+            sendHover(MotionEvent.ACTION_HOVER_MOVE)
+            postDelayed(this, NUDGE_MS)
+        }
+    }
+    fun keepAwake() {
+        awakeUntil = SystemClock.uptimeMillis() + BUTTONS_AWAKE_MS
+        removeCallbacks(keepMoving)
+        keepMoving.run()
+    }
+
+    /* The ring is gone: nothing to keep up any more. */
+    fun letSleep() {
+        removeCallbacks(keepMoving)
+        if (active && !cursorOn) sendHoverOutside()
+    }
+
+    fun tapAt(x: Float, y: Float) {
+        if (!active) return
+        cursorX = x.coerceIn(bounds.left, bounds.right - 1)
+        cursorY = y.coerceIn(bounds.top, bounds.bottom - 1)
+        touch()
     }
 
     private fun wake() {
@@ -440,6 +561,10 @@ class PlayerCursor(
     private fun tap() {
         wake()
         showPress()
+        touch()
+    }
+
+    private fun touch() {
         val downTime = SystemClock.uptimeMillis()
         sendTouch(downTime, downTime, MotionEvent.ACTION_DOWN)
         postDelayed({ sendTouch(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP) }, TAP_MS)

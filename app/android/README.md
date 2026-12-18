@@ -131,17 +131,23 @@ so new installs start from the current lists.
   touch hardware (`touchscreen required=false`).
 - D-pad navigation quality depends on the **website's** focus handling — improving
   remote/focus navigation is web-side work on the site itself, not app work.
-- The players' own buttons can't be reached by key navigation, because they're in iframes, so
-  the app has a cursor for them, while the site's **TV Mode** is on (profile menu; on by default on
-  TVs). It comes on by itself when a stream page opens; otherwise press
-  **OK** on the highlighted player or on a server. Then **arrows** move it, **OK** clicks and
-  **Back** turns it off. It brightens over anything
-  clickable. Play/pause, fast-forward and rewind keys work directly, if the remote has them.
+- The site's key navigation can't reach the players' own buttons, because they're in iframes, so
+  on the player the app takes over the remote, while the site's **TV Mode** is on (profile menu; on
+  by default on TVs). It starts when a stream page opens; otherwise press **OK** on the highlighted
+  player or on a server. **Back** leaves fullscreen, then the player.
+  - With nothing on screen, **OK** pauses and plays, **left** goes back 15 seconds and **right**
+    forward 30 (held, they add up and jump once), and **up** or **down** brings up the player's controls.
+  - Then the **arrows** go from button to button and **OK** presses the one with the ring. On the
+    time bar, left and right skip.
+  - **Holding OK** changes to a cursor, for anything the buttons don't reach, and back. The cursor
+    also comes on by itself where no buttons are found.
+  - No player is mapped: `player-buttons.js` looks for what's clickable and visible on each press.
+  - Play/pause, fast-forward and rewind keys work directly, if the remote has them.
 - **Back** does what Esc does in a browser: it closes an open menu or dialog, and in a movie or
   show card it goes from the cast or similar titles to **Play** first, then closes the card. From
   search results it returns to home. The site decides this (`__tflixBack` in its pages); when
   there's nothing to close, Back goes through the page history and then leaves the app.
-- The TV features (the cursor, the installer opening by itself) turn on when the device reports
+- The TV features (the remote on the player, the installer opening by itself) turn on when the device reports
   the TV UI mode, declares Leanback, or is a Fire TV (`amazon.hardware.fire_tv`), since Fire TV
   sticks don't reliably report the TV mode.
 
@@ -150,7 +156,9 @@ so new installs start from the current lists.
 | File | Purpose |
 |------|---------|
 | `app/src/main/java/.../MainActivity.kt` | The whole app — WebView, pop-up/ad blocking, fullscreen video, back handling |
-| `app/src/main/java/.../PlayerCursor.kt` | Android TV: the remote-driven cursor over the player |
+| `app/src/main/java/.../PlayerCursor.kt` | Android TV: the remote on the player — when it's there, and the cursor |
+| `app/src/main/java/.../PlayerButtons.kt` | Android TV: the arrows between the player's own buttons, the ring, and skipping |
+| `app/src/main/assets/player-buttons.js` | The half of that inside the stream embeds: finds the buttons and controls the video |
 | `app/src/main/assets/version-label.js` | The small version label (lower-left, at the bottom of the page) — the site's Get Apps menu reads it to offer updates |
 | `app/src/main/assets/embed-guard.js` | Runs inside the stream embeds before their scripts — blocks outside scripts except the player libraries it lists, stops ad scripts and invisible ad links swallowing taps, and turns off the players' transitions when Lite Version is on |
 | `app/src/main/java/.../AppLists.kt` | Keeps the ad blocking lists up to date from the site |

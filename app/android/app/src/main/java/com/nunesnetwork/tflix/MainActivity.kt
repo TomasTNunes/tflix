@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     private val pendingInstalls = mutableSetOf<Long>()
     private var downloadReceiver: BroadcastReceiver? = null
 
-    /* TVs only: the remote-driven cursor over the player (PlayerCursor.kt) */
+    /* TVs only: the remote on the player, its buttons or a cursor (PlayerCursor.kt) */
     private var playerCursor: PlayerCursor? = null
 
     /* Fullscreen video state (onShowCustomView) */
@@ -232,7 +232,7 @@ class MainActivity : Activity() {
                     null
                 }
 
-            // A new page: the cursor belonged to the old page's player.
+            // A new page: the remote was on the old page's player.
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 playerCursor?.exit()
                 // TV sticks can leave an app open for days: starting a movie rechecks the lists.
@@ -245,7 +245,7 @@ class MainActivity : Activity() {
                 if (!isAllowedSite(uri)) return
                 view.evaluateJavascript(versionLabelJs, null)
                 view.evaluateJavascript(historyRestoreJs, null)
-                // TV: a stream page opens on the player with the cursor on.
+                // TV: a stream page opens with the remote on the player.
                 if (uri.path?.startsWith("/stream") == true) playerCursor?.enterOnStreamPage()
             }
 
@@ -321,11 +321,16 @@ class MainActivity : Activity() {
         installEmbedGuard()
         lists.refresh()
 
-        // TV: lets embed-guard.js say when the cursor is over something clickable.
-        // Every frame gets this, but it's one-way and only changes how the cursor looks.
+        // TV: the player's side of PlayerButtons.kt, and the way it answers (as does
+        // embed-guard.js, when the cursor is over something clickable). Every frame
+        // gets this, but it's one-way and reaches no further than the player.
         if (playerCursor != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "tflixCursor", setOf("*")) { _, message, _, _, _ ->
-                playerCursor?.setOverClickable(message.data == "clickable")
+                message.data?.let { playerCursor?.onMessage(it) }
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                val playerButtonsJs = assets.open("player-buttons.js").bufferedReader().use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(webView, playerButtonsJs, setOf("*"))
             }
         }
 
@@ -483,29 +488,10 @@ class MainActivity : Activity() {
        Note: while the on-screen keyboard (IME) is up, D-pad events go to the
        IME window first and never reach here, so search-field typing is fine. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // TV remote: the cursor over the player, and the remote's media keys
-        // (they reach the video without needing the cursor).
+        // TV remote: what it does on the player, and its media keys (they reach
+        // the video from anywhere on the page).
         playerCursor?.let { cursor ->
-            if (cursor.handleKey(event)) return true
-            val command = when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "toggle"
-                KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "forward"
-                KeyEvent.KEYCODE_MEDIA_REWIND -> "rewind"
-                else -> null
-            }
-            if (command != null) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    // embed-guard.js receives this inside the embed and acts on the video.
-                    webView.evaluateJavascript(
-                        "(function () { var f = document.getElementById('player');" +
-                            " if (f) f.contentWindow.postMessage({ tflixPlayer: '$command', press: ${event.eventTime} }, '*'); })();",
-                        null,
-                    )
-                }
-                return true
-            }
+            if (cursor.handleKey(event) || cursor.handleMediaKey(event)) return true
         }
 
         val key = when (event.keyCode) {
@@ -526,7 +512,7 @@ class MainActivity : Activity() {
         return true  // consume both DOWN and UP so the WebView never scrolls
     }
 
-    /* ─── Back: exit fullscreen video → TV cursor → a step within the page
+    /* ─── Back: exit fullscreen video → TV player → a step within the page
        → page history → leave app (straight out from the offline page) ─── */
     @Deprecated("Deprecated in API 33; fine for a single-activity shell")
     override fun onBackPressed() {
