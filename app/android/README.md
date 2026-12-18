@@ -161,7 +161,7 @@ so new installs start from the current lists.
 | `app/src/main/java/.../MainActivity.kt` | The whole app — WebView, pop-up/ad blocking, fullscreen video, back handling |
 | `app/src/main/java/.../PlayerCursor.kt` | Android TV: the remote on the player — when it's there, and the cursor |
 | `app/src/main/java/.../PlayerButtons.kt` | Android TV: the arrows between the player's own buttons, the ring, and skipping |
-| `app/src/main/assets/player-buttons.js` | The half of that inside the stream embeds: finds the buttons and controls the video |
+| `app/src/main/assets/player-buttons.js` | The half of that inside the stream embeds: finds the buttons and controls the video. The Windows and Linux apps use it too (`app/desktop/player-remote.js`) |
 | `app/src/main/assets/version-label.js` | The small version label (lower-left, at the bottom of the page) — the site's Get Apps menu reads it to offer updates |
 | `app/src/main/assets/embed-guard.js` | Runs inside the stream embeds before their scripts — blocks outside scripts except the player libraries it lists, stops ad scripts and invisible ad links swallowing taps, and turns off the players' transitions when Lite Version is on |
 | `app/src/main/java/.../AppLists.kt` | Keeps the ad blocking lists up to date from the site |

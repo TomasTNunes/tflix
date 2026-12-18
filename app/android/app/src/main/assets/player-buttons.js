@@ -2,7 +2,8 @@
    TFLIX Android TV — the remote on a player's own buttons
 
    MainActivity runs this before any page script, in every frame, on TVs
-   only. It's the half of PlayerButtons.kt that lives inside the embed:
+   only; the desktop app (app/desktop/player-remote.js) in every embed.
+   It's the half of PlayerButtons.kt that lives inside the embed:
    the app sends down what the remote did, and this finds the button to go
    to and answers with where it is. The app draws the ring and does the
    pressing, with a real touch.
@@ -20,12 +21,19 @@
   var CHECK_MS = 300;        // how often to check that the button with the ring is still there
   var SEEK_AFTER_MS = 400;   // several skips in a row: one jump, this long after the last
 
-  // The app draws the ring: no second one from the browser around whatever has the focus
-  try {
-    var sheet = new CSSStyleSheet();
-    sheet.replaceSync('*:focus, *:focus-visible { outline: none !important; }');
-    document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
-  } catch (e) {}
+  // The app draws the ring: no second one from the browser around whatever has
+  // the focus. From the remote's first key, as the desktop app runs this for
+  // everyone, and a keyboard without TV Mode still wants the browser's.
+  var noOutline = false;
+  function hideOutline() {
+    if (noOutline) return;
+    noOutline = true;
+    try {
+      var sheet = new CSSStyleSheet();
+      sheet.replaceSync('*:focus, *:focus-visible { outline: none !important; }');
+      document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
+    } catch (e) {}
+  }
 
   var target = null;         // the button with the ring
   var columnX = 0;           // where ↑ and ↓ aim, so crossing the time bar keeps the side
@@ -36,14 +44,21 @@
 
   /* ─── Answers to the app ───
      The app only knows where the player is in the window, so a nested frame's
-     answer goes up frame by frame, each adding where that frame sits in it. */
+     answer goes up frame by frame, each adding where that frame sits in it.
+     Some players pass every message up as well (Xayah), so each answer has an
+     id, and goes up once: else a tap would be two. */
+  var passedUp = [];
   function answer(message) {
+    if (!message.id) message.id = Math.random().toString(36).slice(2) + Date.now().toString(36);
     if (message.box) { message.width = innerWidth; message.height = innerHeight; }
     if (window.parent === window.top) window.tflixCursor.postMessage(JSON.stringify(message));
     else window.parent.postMessage({ tflixAnswer: message }, '*');
   }
   function answerFromChild(e) {
     var message = e.data.tflixAnswer, frames = document.querySelectorAll('iframe');
+    if (!message || typeof message !== 'object' || !message.id || passedUp.indexOf(message.id) >= 0) return;
+    passedUp.push(message.id);
+    if (passedUp.length > 50) passedUp.shift();
     for (var i = 0; i < frames.length; i++) {
       if (frames[i].contentWindow !== e.source) continue;
       if (message.box) {
@@ -464,6 +479,7 @@
     var key = e.data.tflixButtons;
     if (!key || e.source !== window.parent || e.data.press === lastPress) return;
     lastPress = e.data.press;
+    if (key !== 'leave') hideOutline();
     if (mainVideo()) {
       answer({ type: 'heard', press: lastPress });
       if (key === 'show') show();

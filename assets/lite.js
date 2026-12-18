@@ -11,7 +11,8 @@
    TV Mode: for a remote. Continue Watching has its buttons under the poster,
    and holding OK on any other poster adds it to My List (<html class="tv">;
    home.css and keynav.js). The Android TV app only shows its player cursor
-   while it's on (PlayerCursor.kt asks isTVMode).
+   while it's on (PlayerCursor.kt asks isTVMode), and so do the Windows and
+   Linux apps (app/desktop/player-remote.js).
 
    This loads in the <head>, before the stylesheet, so the classes are there
    from the first paint. */

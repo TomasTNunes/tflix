@@ -168,6 +168,25 @@ The menu bar is auto-hidden — tap `Alt` to reveal it. These accelerators work 
 | `F11` | Toggle fullscreen |
 | `Ctrl+W` / `Alt+F4` (Windows) · `Ctrl+Q` (Linux) | Quit |
 
+## TV Mode: the remote on the players
+
+For a computer under a TV, driven by a remote, an air mouse or the keyboard. With **TV Mode** on
+(profile menu; off by default on computers), the arrows and Enter also work the video players'
+own buttons, as in the Android TV app (`player-remote.js`):
+
+| Key | On the player |
+|-----|---------------|
+| arrows | Nothing on screen: `←` 15 s back, `→` 30 s forward (held, they add up), `↑` `↓` bring up the buttons. Then: from button to button, with a red ring; `←` `→` skip on the time bar |
+| `Enter` | Pause and play, or press the button with the ring. Hold it to switch to a cursor, and back |
+| `Space` | Pause and play |
+| `Backspace` / Back | Close a menu the remote opened, then leave fullscreen, then the player |
+| `Esc` | The same; in fullscreen, Chromium itself takes it to leave fullscreen |
+
+A stream page opens with the remote on the player; Enter on the highlighted player or on a server
+card goes back in. Moving the mouse hands the player back to it. The buttons are found inside the
+embed by the Android app's `player-buttons.js` and pressed with real mouse events, sent through
+the DevTools protocol (`webContents.debugger`), the one way into a cross-origin frame.
+
 ## Run in development
 
 ```powershell
@@ -230,7 +249,9 @@ The workflow builds it the same way, then bundles it into the `.flatpak` file.
 | File | Purpose |
 |------|---------|
 | `main.js` | Electron main process — window, menu, pop-up/ad blocking, loads the live site; on Linux, keeps the AppImage from running without the sandbox |
-| `preload-main.js` | Injects the version label (and, on Linux, whether it's the .deb, the Flatpak or the AppImage) + back-navigation state restore into the site; stops ad scripts swallowing clicks inside the stream embeds; turns off the players' transitions while the site's Lite Version is on (for slow devices such as a Raspberry Pi) |
+| `preload-main.js` | Injects the version label (and, on Linux, whether it's the .deb, the Flatpak or the AppImage) + back-navigation state restore into the site; stops ad scripts swallowing clicks inside the stream embeds; turns off the players' transitions while the site's Lite Version is on (for slow devices such as a Raspberry Pi); TV Mode: runs `player-buttons.js` in the embeds and draws the remote's ring, cursor and hints |
+| `player-remote.js` | TV Mode: the remote (or keyboard) on the players' own buttons; the ring, cursor and hints are drawn by `preload-main.js` |
+| `../android/app/src/main/assets/player-buttons.js` | The remote's half inside the embed, shared with the Android app; `package.json` packs it next to `main.js` |
 | `flatpak/stream.tflix.TFLIX.yml` | Flatpak manifest: repackages the .deb, with its desktop file, icons and AppStream file renamed to the Flatpak's ID, and starts TFLIX through zypak, which gives Chromium its sandbox inside Flatpak |
 | `../../assets/offline.html` | Shown instead of an empty window when the site doesn't load (no internet); Try again, or reloads by itself once back online. Shared with the Android app; `package.json` packs it next to `main.js` |
 | `build/com.nunesnetwork.tflix.appdata.xml` | AppStream metadata in the AppImage and the Flatpak (description, screenshot, license) for app stores and the AppImage catalog; its newest `<release>` must match `package.json`'s version |

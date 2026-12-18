@@ -6,15 +6,18 @@
    site directly, so any change to the site — new stream servers,
    fixed embeds — appears instantly, with no app rebuild or re-release.
 
-   The app's only job is ad-blocking: it denies every pop-up / new
+   The app's main job is ad-blocking: it denies every pop-up / new
    window and keeps the top frame pinned to the TFLIX origin, so the
-   popunder ads the third-party stream embeds fire never open.
+   popunder ads the third-party stream embeds fire never open. With the
+   site's TV Mode on, it also lets a remote or the keyboard use the
+   players' own buttons (player-remote.js).
    ─────────────────────────────────────────────────────────────── */
 
 const { app, BrowserWindow, Menu, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const { PlayerRemote } = require('./player-remote');
 
 const IS_LINUX = process.platform === 'linux';
 
@@ -135,6 +138,9 @@ function createMainWindow() {
       query: { retry: isAllowedSite(url) ? url : SITE_URL },
     });
   });
+
+  // TV Mode: the arrows and Enter on the players' own buttons
+  new PlayerRemote(mainWindow);
 
   mainWindow.loadURL(SITE_URL);
 
