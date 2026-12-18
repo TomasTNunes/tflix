@@ -70,8 +70,14 @@
 
   /* Brings an element to the middle of its row and of the page (or the open card) */
   function reveal(el) {
-    // The hero's buttons show the top of the page, not just themselves
-    if (el.closest('.hero-slide')) { glide(page, { top: 0 }); return; }
+    // The hero's buttons show the top of the page, not just themselves. On a screen
+    // too short for both, it scrolls only until they clear the bottom edge
+    const hero = el.closest('.hero-content');   // the buttons are the last thing in it
+    if (hero) {
+      const bottom = $('hero').offsetTop + hero.offsetTop + hero.offsetHeight;
+      glide(page, { top: bottom + 20 - page.clientHeight });   // (never above the top: glide sees to it)
+      return;
+    }
     const box = el.closest('#title-scroll, #person-scroll') ||
       (el.closest('#rows-container, #search-results-section') && page);
     if (!box) { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); return; }
@@ -386,7 +392,7 @@
     el.click();
     requestAnimationFrame(() => {
       if (serverMenu.classList.contains('open'))
-        setFocus(serverMenu.querySelector('.server-item.active') || serverMenu.querySelector('.server-item'), false);
+        setFocus(serverMenu.querySelector('.server-item.active') || serverMenu.querySelector('.server-item'));   // scrolled to, on a short screen
       else if (accountMenu.classList.contains('open')) {
         // Opened from the button → first item; a disabled item keeps focus
         if (!el.classList.contains('account-item')) setFocus(accountMenu.querySelector('.account-item'), false);

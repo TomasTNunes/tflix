@@ -115,6 +115,7 @@ header.scrolled {
   position: fixed; top: 0; bottom: 0; left: 0; z-index: 450;
   width: min(280px, 82vw); padding: 0 0.75rem 1.5rem;
   display: flex; flex-direction: column; gap: 0.2rem;
+  overflow: hidden auto; overscroll-behavior: contain;
   background: var(--bg-elev); border-right: 1px solid var(--line);
   box-shadow: 24px 0 60px rgba(0,0,0,0.6);
   transform: translateX(-102%); visibility: hidden;
@@ -123,7 +124,7 @@ header.scrolled {
 .nav-drawer.open { transform: none; visibility: visible; transition: transform .3s var(--ease); }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
-  height: 70px; padding: 0 0.25rem 0 0.75rem; margin-bottom: 0.4rem;
+  flex-shrink: 0; height: 70px; padding: 0 0.25rem 0 0.75rem; margin-bottom: 0.4rem;
   border-bottom: 1px solid var(--line);
 }
 .drawer-head .logo { cursor: default; }
@@ -135,7 +136,7 @@ header.scrolled {
 }
 .drawer-close:hover { background: rgba(255,255,255,0.08); color: var(--text); }
 .drawer-link {
-  position: relative; display: flex; align-items: center; gap: 0.85rem;
+  position: relative; display: flex; align-items: center; gap: 0.85rem; flex-shrink: 0;
   width: 100%; padding: 0.8rem 0.9rem; border-radius: 8px;
   background: none; border: none; text-align: left;
   color: var(--muted); font-size: 0.98rem; font-weight: 500; cursor: pointer;
@@ -235,7 +236,10 @@ header.scrolled {
   position: absolute; top: calc(100% + 10px); right: 0;
   min-width: 210px; background: var(--bg-elev);
   border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: var(--shadow); overflow: hidden; display: none; z-index: 400;
+  box-shadow: var(--shadow); display: none; z-index: 400;
+  /* On a short screen the list scrolls (it starts up to 64px down, in the header) */
+  max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px);
+  overflow: hidden auto; overscroll-behavior: contain;
 }
 .server-menu.open { display: block; animation: pop .18s var(--ease); }
 .server-menu-header {
@@ -1298,25 +1302,30 @@ html.keynav .auth-tab.kf { border-radius: 999px; outline-offset: 1px; }
 /* ─────────────── POP-UP CARDS (app update, Lite Version and TV Mode, sign-up nudge) ─────────────── */
 .update-pop {
   /* Under the header (its dropdowns open over it) and any open title */
-  position: fixed; top: 78px; right: var(--gutter); z-index: 290;
+  --top: 78px;
+  position: fixed; top: var(--top); right: var(--gutter); z-index: 290;
   width: 340px; overflow: hidden;
+  /* On a short screen the text scrolls inside the card, so its buttons always show */
+  display: flex; flex-direction: column;
+  max-height: calc(100vh - var(--top) - 12px); max-height: calc(100dvh - var(--top) - 12px);
   background: var(--bg-elev); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 24px 60px rgba(0,0,0,0.75);
   opacity: 0; transform: translateY(-10px); pointer-events: none;
   transition: opacity .28s var(--ease), transform .28s var(--ease);
 }
+.update-pop[hidden] { display: none; }
 .update-pop.show { opacity: 1; transform: none; pointer-events: auto; }
 /* Countdown to the auto-close: empties towards the left, paused while a
    mouse is over the pop-up or the remote / arrow keys are on it. (Not on
    mere focus or touch: a clicked or tapped tick box keeps both after the
    pointer has left, which would stop the countdown for good.) */
-.update-pop-timer { height: 3px; background: rgba(229,9,20,0.18); }
+.update-pop-timer { flex-shrink: 0; height: 3px; background: rgba(229,9,20,0.18); }
 .update-pop-timer i { display: block; height: 100%; background: var(--accent); transform-origin: left; }
 .update-pop.show .update-pop-timer i { animation: update-pop-countdown 20s linear forwards; }
 @media (hover: hover) { .update-pop:hover .update-pop-timer i { animation-play-state: paused; } }
 html.keynav .update-pop:focus-within .update-pop-timer i { animation-play-state: paused; }
 @keyframes update-pop-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-.update-pop-body { padding: 1rem 1.1rem 1.1rem; }
+.update-pop-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.1rem 0; }
 .update-pop-title { display: flex; align-items: center; gap: 0.55rem; font-size: 1rem; font-weight: 700; }
 .update-pop-text { margin: 0.35rem 0 0.85rem; font-size: 0.86rem; line-height: 1.45; color: var(--muted); }
 .update-pop-text b { color: var(--text); font-weight: 600; }
@@ -1335,7 +1344,7 @@ html.keynav .update-pop:focus-within .update-pop-timer i { animation-play-state:
   content: ''; width: 9px; height: 5px; margin-top: -2px;
   border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg);
 }
-.update-pop-actions { display: flex; gap: 0.55rem; }
+.update-pop-actions { display: flex; flex-shrink: 0; gap: 0.55rem; padding: 0 1.1rem 1.1rem; }
 .update-pop-actions .btn { flex: 1; padding: 0.62rem 1rem; font-size: 0.9rem; }
 /* Turning TV Mode off from the card asks first: the countdown waits for the answer */
 .update-pop.hold .update-pop-timer i { animation-play-state: paused; }
@@ -1350,7 +1359,7 @@ html.keynav .update-pop:focus-within .update-pop-timer i { animation-play-state:
 .tips-switch-text b { font-size: 0.9rem; font-weight: 600; }
 .tips-switch-text span { font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
 #tips-pop .update-pop-check { margin-top: 0.85rem; }
-@media (max-width: 560px) { .update-pop { top: 74px; left: 12px; right: 12px; width: auto; } }
+@media (max-width: 560px) { .update-pop { --top: 74px; left: 12px; right: 12px; width: auto; } }
 
 /* ─────────────── TOAST ─────────────── */
 #toast {
