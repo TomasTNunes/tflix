@@ -50,6 +50,11 @@
   </screenshots>
 
   <releases>
+    <release version="1.3.3" date="2026-12-18">
+      <description>
+        <p>With TV Mode on, the remote or the arrow keys can also move the sliders in the video players' menus, such as the position of the subtitles.</p>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-12-18">
       <description>
         <p>With TV Mode on, a remote or the keyboard can use the video players' own buttons: the arrows move between them, Enter presses them or pauses, Backspace closes a menu, leaves fullscreen and then the player, and holding Enter gives a cursor.</p>

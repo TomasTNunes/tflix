@@ -144,6 +144,7 @@ so new installs start from the current lists.
     button.
   - **Holding OK** changes to a cursor, for anything the buttons don't reach, and back. The cursor
     also comes on by itself where no buttons are found.
+  - On a slider in a player's menu (subtitle position, for example), left and right move it.
   - No player is mapped: `player-buttons.js` looks for what's clickable and visible on each press.
   - Play/pause, fast-forward and rewind keys work directly, if the remote has them.
 - **Back** does what Esc does in a browser: it closes an open menu or dialog, and in a movie or

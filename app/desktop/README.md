@@ -176,7 +176,7 @@ own buttons, as in the Android TV app (`player-remote.js`):
 
 | Key | On the player |
 |-----|---------------|
-| arrows | Nothing on screen: `←` 15 s back, `→` 30 s forward (held, they add up), `↑` `↓` bring up the buttons. Then: from button to button, with a red ring; `←` `→` skip on the time bar |
+| arrows | Nothing on screen: `←` 15 s back, `→` 30 s forward (held, they add up), `↑` `↓` bring up the buttons. Then: from button to button, with a red ring; `←` `→` skip on the time bar, and move a menu's sliders (subtitle position, for example) |
 | `Enter` | Pause and play, or press the button with the ring. Hold it to switch to a cursor, and back |
 | `Space` | Pause and play |
 | `Backspace` / Back | Close a menu the remote opened, then leave fullscreen, then the player |

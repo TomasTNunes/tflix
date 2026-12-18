@@ -128,32 +128,86 @@
         return {
           el: el, left: left, top: top, right: right, bottom: bottom, x: x, y: y,
           isTimeBar: w > innerWidth * 0.5 && h < 60,
+          slider: sliderIn.get(el),
         };
       }
     }
     return null;
   }
 
+  var SLIDER = '[role=slider],input[type=range]';
   function isSlider(el) {
-    var slider = '[role=slider],input[type=range]';
-    return el.matches(slider) || !!el.querySelector(slider) ||
-      !!(el.shadowRoot && el.shadowRoot.querySelector(slider)) || /(range|slider)$/i.test(el.tagName);
+    return el.matches(SLIDER) || !!el.querySelector(SLIDER) ||
+      !!(el.shadowRoot && el.shadowRoot.querySelector(SLIDER)) || /(range|slider)$/i.test(el.tagName);
   }
+
+  /* ─── A menu's sliders ───
+     Subtitle position, opacity, speed… (Ekko). The control itself is often
+     hidden or just the knob, so the ring goes around the bar it's in. Only
+     while a menu is open, and not the sliders that were there before it: those
+     are the player's own volume and time bar. */
+  var sliderIn = new WeakMap();   // a menu slider's bar → its control
+  var ownSliders = null;          // the player's own; null with no menu open
+  function barOf(control) {
+    var bar = control;
+    for (var p = parentOf(bar); p && p !== document.body; p = parentOf(p)) {
+      if (p.getBoundingClientRect().height > 48 || p.querySelectorAll(SLIDER).length > 1 || p.querySelector('button,select,a[href]')) break;
+      bar = p;
+    }
+    return bar;
+  }
+  function everySlider(root, found) {
+    root.querySelectorAll('*').forEach(function (el) {
+      if (el.matches(SLIDER)) found.push(el);
+      if (el.shadowRoot) everySlider(el.shadowRoot, found);
+    });
+    return found;
+  }
+  function menuSliderBar(control) {
+    if (!ownSliders || ownSliders.indexOf(control) >= 0 || /\b(volume|mute)\b/i.test(label(control))) return null;
+    var bar = barOf(control);
+    if (bar.getBoundingClientRect().width > innerWidth * 0.5) return null;   // the time bar
+    sliderIn.set(bar, control);
+    return bar;
+  }
+  // ← → on one: a step at a time, or a 40th of the way where steps are tiny
+  function adjust(control, dx) {
+    if (control.disabled || control.getAttribute('aria-disabled') === 'true') return;
+    if (control.tagName !== 'INPUT') {
+      var key = dx > 0 ? 'ArrowRight' : 'ArrowLeft', keyCode = dx > 0 ? 39 : 37;
+      pressKey(control, 'keydown', key, key, keyCode);
+      pressKey(control, 'keyup', key, key, keyCode);
+      return;
+    }
+    var min = control.min === '' ? 0 : +control.min, max = control.max === '' ? 100 : +control.max;
+    var part = (max - min) / 40, step = control.step === '' ? 1 : parseFloat(control.step);
+    var by = step > 0 ? Math.max(Math.round(part / step), 1) * step : part;
+    var was = control.value;
+    // The browser's own setter: React replaces it on the element, and would miss the change
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      .call(control, Math.min(Math.max(+was + dx * by, min), max));
+    if (control.value === was) return;
+    control.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
   function everyClickable(root, found) {
     root.querySelectorAll('*').forEach(function (el) {
-      if (isClickable(el)) found.push(el);
+      var bar = el.matches(SLIDER) && menuSliderBar(el);
+      if (bar) found.push(bar);
+      else if (isClickable(el)) found.push(el);
       if (el.shadowRoot) everyClickable(el.shadowRoot, found);
     });
     return found;
   }
   function findButtons(root) {
     var all = everyClickable(root || document, []).map(place).filter(function (b) {
-      // Short sliders are the volume: the TV has its own
-      return b && (b.isTimeBar || !isSlider(b.el));
+      // Other short sliders are the volume: the TV has its own
+      return b && (b.isTimeBar || b.slider || !isSlider(b.el));
     });
     // One inside another is one button, unless the outer holds several
     all = all.filter(function (a) {
-      return all.filter(function (b) { return b !== a && contains(a.el, b.el); }).length < 2;
+      return a.slider || all.filter(function (b) { return b !== a && contains(a.el, b.el); }).length < 2;
     });
     return all.filter(function (a) {
       return !all.some(function (b) { return b !== a && contains(b.el, a.el); });
@@ -212,6 +266,7 @@
   function forgetMenu() {
     opener = null;
     menuItems = [];
+    ownSliders = null;
   }
 
   /* ─── ↑ ↓: bring the player's controls up ───
@@ -284,7 +339,8 @@
       }).filter(function (o) { return o.right > o.left && o.bottom > o.top; });
       var to = next(from, options, 0, dy);
       if (!to) return null;
-      to.el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      // A slider's name and value are above it: in the middle, they show too
+      to.el.scrollIntoView({ block: sliderIn.has(to.el) ? 'center' : 'nearest', behavior: 'instant' });
       return place(to.el);
     }
     return null;
@@ -294,6 +350,7 @@
     var from = target && place(target);
     if (!from) { drop(); show(); return; }
     if (from.isTimeBar && dx) return;                 // the app sends skips instead
+    if (from.slider && dx) { adjust(from.slider, dx); return; }
     var to = (dy && nextInList(from, dy)) || next(from, findButtons(), dx, dy);
     if (to) goTo(to, !!dy);
   }
@@ -307,17 +364,22 @@
     var button = target && place(target);
     if (!button) { drop(); show(); return; }
     if (button.isTimeBar) { playOrPause(); return; }
+    if (button.slider) return;                        // a tap would move it there
     button.text = text(button.el);
     var before = findButtons().map(function (b) { return b.el; });
     // Pressing the button that opened the menu closes it, in most players
     if (button.el === opener) forgetMenu();
+    // Any other slider that shows up from here on is the menu's
+    if (!opener) ownSliders = everySlider(document, []).filter(function (el) { return place(barOf(el)); });
     tap(button);
     var tries = 0, turn = ++pressTurn;
     settling = 1;
     (function look() {
       setTimeout(function () {
         if (turn !== pressTurn) return;
-        if (settle(button, before) || ++tries === 4) settling = 0; else look();
+        if (!settle(button, before) && ++tries < 4) { look(); return; }
+        settling = 0;
+        if (!opener) ownSliders = null;
       }, 220);
     })();
   }
