@@ -30,6 +30,7 @@
   var target = null;         // the button with the ring
   var columnX = 0;           // where ↑ and ↓ aim, so crossing the time bar keeps the side
   var opener = null;         // the button that opened the current menu
+  var menuItems = [];        // the options it showed, in each of its panels
   var checking = 0;
   var sent = '';             // the last place sent to the app
 
@@ -176,10 +177,11 @@
     // The mouse goes along with the ring, and players preview the moment under it
     if (video && video.duration > 0) x = button.left + (button.right - button.left) * video.currentTime / video.duration;
     var box = [button.left, button.top, button.right, button.bottom, x, button.y].map(Math.round);
-    var now = box.slice(0, 4).join() + innerWidth;
+    var now = box.slice(0, 4).join() + innerWidth + !!opener;
     if (now === sent) return;
     sent = now;
-    answer({ type: 'ring', box: box, isTimeBar: button.isTimeBar, moved: moved });
+    // The app's Back closes the menu first, while one is open
+    answer({ type: 'ring', box: box, isTimeBar: button.isTimeBar, moved: moved, menu: !!opener });
   }
   function check() {
     var button = target && place(target);
@@ -188,8 +190,13 @@
   }
   function drop() {
     if (target) answer({ type: 'gone' });
-    target = opener = null;
+    target = null;
+    forgetMenu();
     clearInterval(checking);
+  }
+  function forgetMenu() {
+    opener = null;
+    menuItems = [];
   }
 
   /* ─── ↑ ↓: bring the player's controls up ───
@@ -287,7 +294,9 @@
     if (button.isTimeBar) { playOrPause(); return; }
     button.text = text(button.el);
     var before = findButtons().map(function (b) { return b.el; });
-    answer({ type: 'tap', box: [button.x, button.y] });
+    // Pressing the button that opened the menu closes it, in most players
+    if (button.el === opener) forgetMenu();
+    tap(button);
     var tries = 0, turn = ++pressTurn;
     settling = 1;
     (function look() {
@@ -298,6 +307,15 @@
     })();
   }
   var pressTurn = 0;
+  /* The mouse that follows the ring makes players show the button's name. One
+     (Rakan) never takes it down again once the button has been touched: so the
+     mouse leaves it first, as far as the player can tell. */
+  function tap(button) {
+    button.el.dispatchEvent(new MouseEvent('mouseout', {
+      bubbles: true, composed: true, relatedTarget: parentOf(button.el),
+    }));
+    answer({ type: 'tap', box: [button.x, button.y] });
+  }
   function settle(pressed, before) {
     if (target !== pressed.el) return true;           // an arrow moved on meanwhile
     var buttons = findButtons();
@@ -312,7 +330,11 @@
       var chosen = options.filter(function (b) {
         return b.el.matches('[aria-checked=true],[aria-selected=true],[aria-pressed=true],[aria-current=true]');
       })[0];
-      if (still) opener = pressed.el;
+      // A button that stays, even under the menu it opened (Naafiri), opened a menu; an
+      // option of one opened its next panel
+      var stays = still || (pressed.el.isConnected && pressed.el.getClientRects().length > 0 && isShown(pressed.el));
+      if (stays && menuItems.indexOf(pressed.el) < 0) { opener = pressed.el; menuItems = []; }
+      if (opener) menuItems = menuItems.concat(fresh.map(function (b) { return b.el; }));
       goTo(chosen || options.reduce(function (a, b) { return b.top < a.top - 4 ? b : a; }));
       return true;
     }
@@ -321,8 +343,65 @@
       return b.left <= pressed.x && b.right >= pressed.x && b.top <= pressed.y && b.bottom >= pressed.y;
     })[0];
     var back = buttons.filter(function (b) { return b.el === opener; })[0];
-    if (same || back) { if (!same) opener = null; goTo(same || back); return true; }
+    if (same || back) { if (!same) forgetMenu(); goTo(same || back); return true; }
     return false;
+  }
+
+  /* ─── Back with a menu open: close it ───
+     With its own close button if it has one, else the button that opened it,
+     which most players take as closing it, else Escape, as on a computer (a
+     menu that covers the player, as Naafiri's do). The ring goes back to
+     the button that opened it. */
+  var CLOSE_STEP_MS = 400;
+  function menuIsOpen() {
+    return menuItems.some(function (el) { return place(el); });
+  }
+  function closeMenu() {
+    if (!opener || !menuIsOpen()) {
+      forgetMenu();
+      answer({ type: 'noMenu' });
+      if (target) { sent = ''; check(); }
+      return;
+    }
+    answer({ type: 'closingMenu' });
+    var openedBy = opener, steps = [pressClose, pressOpener, pressEscape], step = 0, turn = ++pressTurn;
+    settling = 1;
+    (function next() {
+      if (turn !== pressTurn) return;
+      if (menuIsOpen() && step < steps.length) {
+        if (steps[step++]()) setTimeout(next, CLOSE_STEP_MS); else next();
+        return;
+      }
+      forgetMenu();
+      // A menu that fades still covers the button for a moment
+      var tries = 0;
+      (function backToOpener() {
+        if (turn !== pressTurn) return;
+        var button = place(openedBy);
+        if (button) { settling = 0; goTo(button); }
+        else if (++tries < 10) setTimeout(backToOpener, 100);
+        else { settling = 0; drop(); }
+      })();
+    })();
+
+    function pressClose() {
+      var close = findButtons().filter(function (b) {
+        return menuItems.indexOf(b.el) >= 0 && (/\bclose\b/i.test(label(b.el)) || /^[×✕✖]$/.test(text(b.el)));
+      })[0];
+      if (close) tap(close);
+      return !!close;
+    }
+    function pressOpener() {
+      var button = place(openedBy);
+      if (button) tap(button);
+      return !!button;
+    }
+    function pressEscape() {
+      var el = document.activeElement || document.body;
+      pressKey(el, 'keydown', 'Escape', 'Escape', 27);
+      pressKey(el, 'keyup', 'Escape', 'Escape', 27);
+      return true;
+    }
   }
 
   /* ─── Pausing and skipping ───
@@ -397,7 +476,8 @@
       else if (key === 'play') playOrPause(true);
       else if (key === 'pause') playOrPause(false);
       else if (key === 'skip') skip(e.data.seconds);
-      else if (key === 'leave') { showing++; pressTurn++; settling = 0; target = opener = null; clearInterval(checking); }
+      else if (key === 'back') closeMenu();
+      else if (key === 'leave') { showing++; pressTurn++; settling = 0; target = null; forgetMenu(); clearInterval(checking); }
     }
     for (var i = 0; i < window.frames.length; i++) window.frames[i].postMessage(e.data, '*');
   });

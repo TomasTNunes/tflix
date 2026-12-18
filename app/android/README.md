@@ -134,11 +134,14 @@ so new installs start from the current lists.
 - The site's key navigation can't reach the players' own buttons, because they're in iframes, so
   on the player the app takes over the remote, while the site's **TV Mode** is on (profile menu; on
   by default on TVs). It starts when a stream page opens; otherwise press **OK** on the highlighted
-  player or on a server. **Back** leaves fullscreen, then the player.
+  player or on a server. **Back** closes a menu the remote opened in the player, then leaves
+  fullscreen, then the player.
   - With nothing on screen, **OK** pauses and plays, **left** goes back 15 seconds and **right**
     forward 30 (held, they add up and jump once), and **up** or **down** brings up the player's controls.
   - Then the **arrows** go from button to button and **OK** presses the one with the ring. On the
-    time bar, left and right skip.
+    time bar, left and right skip. A menu that opens gets the ring, and **Back** closes it (with
+    its own close button, else the button that opened it, else Escape), even one with no close
+    button.
   - **Holding OK** changes to a cursor, for anything the buttons don't reach, and back. The cursor
     also comes on by itself where no buttons are found.
   - No player is mapped: `player-buttons.js` looks for what's clickable and visible on each press.

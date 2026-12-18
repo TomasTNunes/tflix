@@ -9,6 +9,7 @@
                          ↑ ↓ bring the controls up, on Play
      A button has the    arrows go to the next one, OK presses it;
      ring                on the time bar ← → skip
+     A menu is open      Back closes it
 
    player-buttons.js finds the buttons, inside the embed. This draws the
    ring and presses them with a real touch, which a page can't do. The ring
@@ -70,6 +71,8 @@ class PlayerButtons(
     private var pageWidth = 1f
     private var pageHeight = 1f
     private var onTimeBar = false
+    var inMenu = false                  // the button is in a menu the remote opened
+        private set
     private val onButton get() = box != null
 
     private var lastPress = 0
@@ -124,8 +127,31 @@ class PlayerButtons(
         return true
     }
 
+    /* Back, with a menu open: closes it, rather than leaving fullscreen or the
+       player. Returns false when there's no menu, and Back goes on as usual.
+       If it turns out to be closed already, or the player doesn't answer, so it does. */
+    private var backPastMenu: (() -> Unit)? = null
+    private val noMenuAnswer = Runnable { goBackPastMenu() }
+    fun closeMenu(otherwise: () -> Unit): Boolean {
+        if (!inMenu) return false
+        backPastMenu = otherwise
+        cursor.keepAwake()
+        send("back", waitForAnswer = false)
+        webView.postDelayed(noMenuAnswer, NO_ANSWER_MS)
+        return true
+    }
+    private fun goBackPastMenu() {
+        webView.removeCallbacks(noMenuAnswer)
+        val back = backPastMenu ?: return
+        backPastMenu = null
+        inMenu = false
+        back()
+    }
+
     fun leave() {
         webView.removeCallbacks(noAnswer)
+        webView.removeCallbacks(noMenuAnswer)
+        backPastMenu = null
         hideRing()
         send("leave", waitForAnswer = false)
     }
@@ -171,6 +197,11 @@ class PlayerButtons(
                 }
                 "tapMiddle" -> cursor.tapAt(bounds.centerX(), bounds.centerY())
                 "nothing" -> cursor.takeOver()
+                "closingMenu" -> {
+                    webView.removeCallbacks(noMenuAnswer)
+                    backPastMenu = null
+                }
+                "noMenu" -> goBackPastMenu()
                 "playing" -> cursor.say(if (message.getBoolean("playing")) "Playing" else "Paused", MESSAGE_MS)
                 "skipped" -> {
                     val by = message.getInt("by")
@@ -200,6 +231,7 @@ class PlayerButtons(
         val numbers = message.getJSONArray("box")
         box = FloatArray(6) { numbers.getDouble(it).toFloat() }
         onTimeBar = message.getBoolean("isTimeBar")
+        inMenu = message.optBoolean("menu")
         drawRing()
         // The mouse follows, so the player keeps its controls up and shows the button's name
         if (message.getBoolean("moved")) cursor.hoverAt(windowX(numbers.getDouble(4)), windowY(numbers.getDouble(5)))
@@ -229,6 +261,7 @@ class PlayerButtons(
     private fun hideRing() {
         box = null
         onTimeBar = false
+        inMenu = false
         ring.visibility = View.GONE
     }
 }

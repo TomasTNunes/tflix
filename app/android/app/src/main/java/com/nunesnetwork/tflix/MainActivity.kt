@@ -492,6 +492,13 @@ class MainActivity : Activity() {
         // the video from anywhere on the page).
         playerCursor?.let { cursor ->
             if (cursor.handleKey(event) || cursor.handleMediaKey(event)) return true
+            // A player's menu is open: Back closes it, even in fullscreen, whose
+            // view would otherwise take Back to leave fullscreen
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && cursor.menuOpen) {
+                @Suppress("DEPRECATION")
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
+                return true
+            }
         }
 
         val key = when (event.keyCode) {
@@ -512,10 +519,17 @@ class MainActivity : Activity() {
         return true  // consume both DOWN and UP so the WebView never scrolls
     }
 
-    /* ─── Back: exit fullscreen video → TV player → a step within the page
-       → page history → leave app (straight out from the offline page) ─── */
+    /* ─── Back: close a player's menu (TV) → exit fullscreen video → TV player
+       → a step within the page → page history → leave app (straight out
+       from the offline page) ─── */
     @Deprecated("Deprecated in API 33; fine for a single-activity shell")
     override fun onBackPressed() {
+        if (playerCursor?.closeMenu(::backPastPlayerMenu) == true) return
+        backPastPlayerMenu()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun backPastPlayerMenu() {
         when {
             customView != null -> exitFullscreenVideo()
             playerCursor?.active == true -> playerCursor?.exit()

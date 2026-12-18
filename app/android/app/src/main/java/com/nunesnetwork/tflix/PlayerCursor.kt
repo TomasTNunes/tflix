@@ -10,7 +10,7 @@
      OK on a server card            pick that server, then go into it
      Arrows and OK                  the player's buttons (PlayerButtons.kt)
      Hold OK                        change to the cursor, and back
-     Back                           leave fullscreen, then the player
+     Back                           close a menu, leave fullscreen, then the player
 
    The cursor is for what the buttons don't reach: the remote drives a
    pointer, and the app sends real touches wherever it points, which works on
@@ -267,6 +267,11 @@ class PlayerCursor(
     }
 
     fun handleMediaKey(event: KeyEvent): Boolean = buttons.onMediaKey(event)
+
+    /* Back: a menu of the player's that the remote opened closes first.
+       False when there's none, and otherwise() runs if it turns out there wasn't. */
+    fun closeMenu(otherwise: () -> Unit): Boolean = menuOpen && buttons.closeMenu(otherwise)
+    val menuOpen get() = active && !cursorOn && buttons.inMenu
 
     /* A short OK acts when it's let go, as it may still turn out to be a held one. */
     private var okIsDown = false
