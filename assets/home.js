@@ -1602,6 +1602,24 @@ let myListRef = null;           // the user's Firestore doc while synced, else n
 let myListUnsub = null;
 let myListScroller = null;
 
+/* Signed in, both account rows hold skeletons until the account's doc is in, so
+   they don't push the page down when it comes. A row that was empty last time
+   stays hidden instead; not known yet means skeletons. */
+const ROWS_KEY = 'tflix_account_rows';   // localStorage: { mylist, watching }, 1 or 0 for had titles
+let rowsPending = !!localStorage.getItem(SIGNED_IN_KEY);
+
+function showPendingRow(scroller, name) {
+  scroller.closest('.row').hidden = readJsonStore(ROWS_KEY)[name] === 0;
+}
+
+// The account's titles are in, or aren't coming: show what there is
+function settleRows() {
+  if (!rowsPending) return;
+  rowsPending = false;
+  renderMyList();
+  renderWatching();
+}
+
 function listKey(item) { return `${mediaOf(item)}_${item.id}`; }
 
 function listEntry(item) {
@@ -1648,7 +1666,7 @@ function startListSync() {
   myListUnsub = myListRef = null;
   setSyncUid(uid);
   watchRemote = {};
-  if (!uid) { setMyList(readLocalList()); refreshWatching(); return; }
+  if (!uid) { rowsPending = false; setMyList(readLocalList()); refreshWatching(); return; }
 
   myListRef = fb.f.doc(fb.db, 'users', uid);
   let first = true;
@@ -1656,11 +1674,16 @@ function startListSync() {
     const data = (snap.exists() && snap.data()) || {};
     const remote = data.list || {};
     watchRemote = data.watching || {};
+    rowsPending = false;
     setMyList(remote);
     refreshWatching();
+    // Offline, Firestore reports an empty doc: that says nothing about the account
+    if (!snap.metadata.fromCache)
+      writeJsonStore(ROWS_KEY, { mylist: Object.keys(remote).length ? 1 : 0, watching: watchingRowEntries().length ? 1 : 0 });
     if (first) { first = false; mergeLocalList(remote); flushWatching(); }
   }, err => {
     console.warn('My List sync failed', err);
+    settleRows();
     toast("Couldn't load My List");
   });
 }
@@ -1759,8 +1782,10 @@ function popListBtn(btn) {
 
 function renderMyList() {
   const entries = Object.values(myList).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
-  $('nav-mylist').hidden = $('drawer-mylist').hidden = !entries.length;
-  if (myListScroller) {
+  // While the account loads, the link shows if the list had titles last time
+  $('nav-mylist').hidden = $('drawer-mylist').hidden = rowsPending ? readJsonStore(ROWS_KEY).mylist !== 1 : !entries.length;
+  if (myListScroller && rowsPending) showPendingRow(myListScroller, 'mylist');
+  else if (myListScroller) {
     myListScroller.closest('.row').hidden = !entries.length;
     // Reuse the cards already there so the row keeps its scroll position and focus
     const cards = new Map([...myListScroller.children].map(c => [c.dataset.key, c]));
@@ -1845,11 +1870,12 @@ function watchCardExtras(e) {
     </button>`}`;
 }
 
+const watchingRowEntries = () => Object.values(watching).filter(e => e.status !== 'caughtup');
+
 function renderWatching() {
   if (!watchScroller) return;
-  const entries = Object.values(watching)
-    .filter(e => e.status !== 'caughtup')
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (rowsPending) { showPendingRow(watchScroller, 'watching'); return; }
+  const entries = watchingRowEntries().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   watchScroller.closest('.row').hidden = !entries.length;
   // Reuse unchanged cards so the row keeps its scroll position and focus, and
   // leave the row alone if nothing moved, as that would restart a hovered card
@@ -1951,7 +1977,8 @@ function ensureFirebase() {
 
 function onAuthChange(user) {
   authUser = user;
-  if (user) localStorage.setItem(SIGNED_IN_KEY, '1'); else localStorage.removeItem(SIGNED_IN_KEY);
+  if (user) localStorage.setItem(SIGNED_IN_KEY, '1');
+  else { localStorage.removeItem(SIGNED_IN_KEY); localStorage.removeItem(ROWS_KEY); }
   if (user) {   // the sign-up card is moot now, and may show again after a sign-out
     closeSignupPop();
     try { localStorage.removeItem(SIGNUP_SKIP_KEY); } catch {}
@@ -3024,7 +3051,10 @@ $('cal-day').addEventListener('click', e => {
   renderAccount();   // guest menu until Firebase reports a signed-in user
   // The other cards come after the app-update check, so they can wait their turn
   Promise.resolve(inApp && checkAppUpdate()).catch(() => {}).then(() => setTimeout(startPopTurns, 3000));
-  if (localStorage.getItem(SIGNED_IN_KEY)) ensureFirebase().catch(err => console.warn('Account restore failed', err));
+  if (localStorage.getItem(SIGNED_IN_KEY)) ensureFirebase().catch(err => {
+    console.warn('Account restore failed', err);
+    settleRows();
+  });
   loadGenres();
   await loadHero();
   loadTop10();
