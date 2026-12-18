@@ -165,13 +165,16 @@
       return [...accountMenu.querySelectorAll('.account-item')].map(i => ({ key: null, items: [i] }));
 
     const secs = [];
-    for (const p of ['update', 'signup'])
-      if ($(`${p}-pop`).classList.contains('show')) {
-        secs.push({ key: null, items: [$(`${p}-pop-skip`)] });
-        secs.push({ key: null, items: [$(`${p}-pop-go`), $(`${p}-pop-close`)] });
-      }
     const header = [$('menu-btn'), ...document.querySelectorAll('.nav-link'), searchInput, $('calendar-btn'), serverBtn, $('account-btn')].filter(vis);
     if (header.length) secs.push({ key: 'header', items: header });
+    // A pop-up card hangs below the header, so ↓ from the header goes into it and on
+    // down to the page. The first arrow key starts on the page as usual (pop: focusInitial)
+    for (const p of ['update', 'tips', 'signup'])
+      if ($(`${p}-pop`).classList.contains('show')) {
+        $(`${p}-pop`).querySelectorAll('[role=switch]').forEach(s => secs.push({ key: null, pop: true, items: [s] }));
+        secs.push({ key: null, pop: true, items: [$(`${p}-pop-skip`)] });
+        secs.push({ key: null, pop: true, items: [$(`${p}-pop-go`), $(`${p}-pop-close`)].filter(Boolean) });
+      }
 
     if ($('search-results-section').classList.contains('visible')) {
       const tabs = [...document.querySelectorAll('.filter-tab')].filter(vis);
@@ -209,7 +212,7 @@
     }
     const secs = getSections();
     if (!secs.length) return;
-    const content = secs.find(s => s.key !== 'header' && s.key !== 'tabs');
+    const content = secs.find(s => s.key !== 'header' && s.key !== 'tabs' && !s.pop);
     setFocus((content || secs[0]).items[0]);
   }
 
@@ -278,7 +281,9 @@
       }
       else if (sec.key) mem.set(sec.key, ii);
       const want = mem.has(ns.key) ? mem.get(ns.key) : isRow(ns) || isRow(sec) ? 0 : ii;
-      const next = ns.items[Math.max(0, Math.min(want, ns.items.length - 1))];
+      let next = ns.items[Math.max(0, Math.min(want, ns.items.length - 1))];
+      // A pop-up card hangs under the profile icon: ↑ out of it goes back there
+      if (sec.pop && ns.key === 'header' && vis($('account-btn'))) next = $('account-btn');
       const from = cur;
       setFocus(next);
       // ✕ and Back float over the card, so focusing them scrolls nothing:

@@ -1,7 +1,9 @@
 /* ─── LITE VERSION AND TV MODE (shared) ───
    Two switches in the profile menu. The choices are kept in this browser only
    (localStorage), never in the account, so each device has its own. Until
-   someone chooses, both are on for Android TVs and off everywhere else.
+   someone chooses, both are on for Android TVs and off everywhere else. The
+   home page also offers both on a card, and asks before TV Mode goes off in
+   the Android TV app (home.js).
 
    Lite Version: the same site without the effects that slow devices struggle
    to draw (<html class="lite">; the rules are at the end of home.css and

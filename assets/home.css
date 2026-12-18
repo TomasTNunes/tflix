@@ -1295,7 +1295,7 @@ html.keynav .auth-tab.kf { border-radius: 999px; outline-offset: 1px; }
 .merge-meta { font-size: 0.74rem; color: var(--muted); margin-top: 1px; }
 @media (max-width: 560px) { .auth-dialog { --pad-x: 1.3rem; padding: 2rem var(--pad-x) 1.5rem; } }
 
-/* ─────────────── POP-UP CARDS (app update, sign-up nudge) ─────────────── */
+/* ─────────────── POP-UP CARDS (app update, Lite Version and TV Mode, sign-up nudge) ─────────────── */
 .update-pop {
   /* Under the header (its dropdowns open over it) and any open title */
   position: fixed; top: 78px; right: var(--gutter); z-index: 290;
@@ -1337,6 +1337,19 @@ html.keynav .update-pop:focus-within .update-pop-timer i { animation-play-state:
 }
 .update-pop-actions { display: flex; gap: 0.55rem; }
 .update-pop-actions .btn { flex: 1; padding: 0.62rem 1rem; font-size: 0.9rem; }
+/* Turning TV Mode off from the card asks first: the countdown waits for the answer */
+.update-pop.hold .update-pop-timer i { animation-play-state: paused; }
+/* Lite Version and TV Mode card: the profile menu's two switches */
+.tips-switch {
+  display: flex; align-items: center; gap: 0.8rem; width: 100%; margin-bottom: 0.55rem; padding: 0.6rem 0.75rem;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .15s;
+}
+.tips-switch:hover { background: rgba(255,255,255,0.08); }
+.tips-switch-text { display: flex; flex-direction: column; gap: 0.15rem; }
+.tips-switch-text b { font-size: 0.9rem; font-weight: 600; }
+.tips-switch-text span { font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
+#tips-pop .update-pop-check { margin-top: 0.85rem; }
 @media (max-width: 560px) { .update-pop { top: 74px; left: 12px; right: 12px; width: auto; } }
 
 /* ─────────────── TOAST ─────────────── */

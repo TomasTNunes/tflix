@@ -2081,20 +2081,10 @@ accountMenu.addEventListener('click', async e => {
   const item = e.target.closest('.account-item');
   if (!item) { e.stopPropagation(); return; }   // the name header: keep the menu open
   const act = item.dataset.act;
-  if (act === 'lite') {
-    e.stopPropagation();   // keep the menu open, so the switch is seen moving
-    setLite(!isLite());
-    item.setAttribute('aria-checked', isLite());
-    paintHero();
-    toast(`Lite version ${isLite() ? 'on' : 'off'} for this device`);
-    return;
-  }
-  if (act === 'tv') {
-    e.stopPropagation();
-    setTVMode(!isTVMode());
-    item.setAttribute('aria-checked', isTVMode());
-    renderWatching();   // its cards have other buttons
-    toast(`TV Mode ${isTVMode() ? 'on' : 'off'} for this device`);
+  if (act === 'lite' || act === 'tv') {
+    // Keep the menu open, so the switch is seen moving; it closes for the
+    // question when turning TV Mode off on a TV
+    if (flipSwitch(act)) e.stopPropagation();
     return;
   }
   if (act === 'signout') { signOutUser(); return; }
@@ -2320,8 +2310,23 @@ function closeUpdatePop() {
   if ($('update-pop-skip').getAttribute('aria-checked') === 'true')
     try { localStorage.setItem(UPDATE_SKIP_KEY, appUpdate.version); } catch {}
   hidePop(pop);
-  // The sign-up card waited for this one; it follows once this has slid away
-  if (signupAfterUpdate) { signupAfterUpdate = false; setTimeout(maybeShowSignupPop, 800); }
+}
+
+/* ─── THE CARDS' TURNS ───
+   Update, then Lite Version and TV Mode, then sign-up, each once per launch:
+   one at a time, each a moment after the one before has slid away. The
+   update card comes as soon as the check finds one; the others start a few
+   seconds into the launch. */
+let popTurns = null;   // the cards still to try, once their wait is over
+
+function startPopTurns() {
+  popTurns = [maybeShowTipsPop, maybeShowSignupPop];
+  nextPop();
+}
+
+function nextPop() {
+  if (!popTurns || document.querySelector('.update-pop.show')) return;
+  while (popTurns.length) if (popTurns.shift()()) return;
 }
 
 function showPop(pop) {
@@ -2335,6 +2340,7 @@ function hidePop(pop) {
   pop.classList.remove('show');
   setTimeout(() => { pop.hidden = true; }, 300);
   if (hadFocus) window.__knavFocus($('account-btn'));
+  setTimeout(nextPop, 800);
 }
 
 document.querySelectorAll('.update-pop-check').forEach(b => b.addEventListener('click', () => {
@@ -2349,24 +2355,83 @@ $('update-pop-go').addEventListener('click', () => {
 });
 $('update-pop').addEventListener('animationend', closeUpdatePop);   // the 20s countdown ran out
 
+/* ─── LITE VERSION AND TV MODE ───
+   The two switches are in the profile menu and on a card of their own, which
+   everyone gets once per launch until "Don't show again" is ticked. Turning
+   TV Mode off in the Android TV app asks first: without it, the remote can't
+   control the video player there. */
+const TIPS_SEEN_KEY = 'tflix_tips_seen';        // sessionStorage: this launch was checked
+const TIPS_SKIP_KEY = 'tflix_tips_dismissed';   // localStorage: "Don't show again" ticked
+
+function maybeShowTipsPop() {
+  if (authIsOpen()) return false;
+  try {
+    if (sessionStorage.getItem(TIPS_SEEN_KEY) || localStorage.getItem(TIPS_SKIP_KEY)) return false;
+    sessionStorage.setItem(TIPS_SEEN_KEY, '1');
+  } catch { return false; }
+  const pop = $('tips-pop');
+  pop.querySelectorAll('[role=switch]').forEach(s => s.setAttribute('aria-checked', s.dataset.act === 'lite' ? isLite() : isTVMode()));
+  showPop(pop);
+  return true;
+}
+
+function closeTipsPop() {
+  const pop = $('tips-pop');
+  if (!pop.classList.contains('show')) return;
+  if ($('tips-pop-skip').getAttribute('aria-checked') === 'true')
+    try { localStorage.setItem(TIPS_SKIP_KEY, '1'); } catch {}
+  hidePop(pop);
+}
+
+// Changes a switch, or asks first; false when it asked. from: the card's switch, if that's where
+function flipSwitch(act, from) {
+  const on = !(act === 'lite' ? isLite() : isTVMode());
+  // window.tflixCursor: the Android app on a TV, where TV Mode gives the remote the player
+  if (act === 'tv' && !on && 'tflixCursor' in window) { askTVModeOff(from); return false; }
+  applySwitch(act, on);
+  return true;
+}
+
+function applySwitch(act, on) {
+  if (act === 'lite') { setLite(on); paintHero(); }
+  else { setTVMode(on); renderWatching(); }   // its cards have other buttons
+  document.querySelectorAll(`[role=switch][data-act="${act}"]`).forEach(s => s.setAttribute('aria-checked', on));
+  toast(`${act === 'lite' ? 'Lite version' : 'TV Mode'} ${on ? 'on' : 'off'} for this device`);
+}
+
+function askTVModeOff(from) {
+  const pop = from && from.closest('.update-pop');
+  if (pop) pop.classList.add('hold');   // its countdown waits for the answer (closeAuth lets it go)
+  showAuth('tv-off');
+  authOpener = pop ? from : null;   // back to the card's switch, or else the profile icon
+  if (document.documentElement.classList.contains('keynav')) window.__knavFocus($('tv-off-no'));
+}
+
+$('tv-off-yes').addEventListener('click', () => { closeAuth(); applySwitch('tv', false); });
+$('tv-off-no').addEventListener('click', closeAuth);
+$('tips-pop').addEventListener('click', e => {
+  const s = e.target.closest('[role=switch]');
+  if (s) flipSwitch(s.dataset.act, s);
+});
+$('tips-pop-close').addEventListener('click', closeTipsPop);
+$('tips-pop').addEventListener('animationend', closeTipsPop);   // the 20s countdown ran out
+
 /* ─── SIGN-UP NUDGE ───
    A guest (no account signed in on this device) gets a card like the update
-   one once per launch, a few seconds in, pointing at accounts. If the update
-   card is up it waits for that to close. "Don't show again" sticks until
+   one once per launch, pointing at accounts. "Don't show again" sticks until
    someone signs in here: signing in clears it, so after a later sign-out
    the card comes back. */
 const SIGNUP_SEEN_KEY = 'tflix_signup_seen';        // sessionStorage: this launch was checked
 const SIGNUP_SKIP_KEY = 'tflix_signup_dismissed';   // localStorage: "Don't show again" ticked
-let signupAfterUpdate = false;
 
 function maybeShowSignupPop() {
-  if (authUser || localStorage.getItem(SIGNED_IN_KEY) || authIsOpen()) return;
-  if ($('update-pop').classList.contains('show')) { signupAfterUpdate = true; return; }
+  if (authUser || localStorage.getItem(SIGNED_IN_KEY) || authIsOpen()) return false;
   try {
-    if (sessionStorage.getItem(SIGNUP_SEEN_KEY) || localStorage.getItem(SIGNUP_SKIP_KEY)) return;
+    if (sessionStorage.getItem(SIGNUP_SEEN_KEY) || localStorage.getItem(SIGNUP_SKIP_KEY)) return false;
     sessionStorage.setItem(SIGNUP_SEEN_KEY, '1');
-  } catch { return; }
+  } catch { return false; }
   showPop($('signup-pop'));
+  return true;
 }
 
 function closeSignupPop() {
@@ -2480,7 +2545,7 @@ async function signOutUser() {
   toast('Signed out');
 }
 
-const AUTH_VIEWS = ['form', 'verify', 'merge', 'moved', 'account', 'calendar', 'help', 'apps', 'apps-again', 'linux', 'apple', 'add-email', 'password', 'delete'];
+const AUTH_VIEWS = ['form', 'verify', 'merge', 'moved', 'account', 'calendar', 'help', 'apps', 'apps-again', 'linux', 'apple', 'add-email', 'password', 'delete', 'tv-off'];
 const AUTH_TEXT = {
   moved:       ['Welcome to tflix.stream', "TFLIX has a new address, so you'll need to sign in again. Your My List is saved in your account and comes right back."],
   account:     ['My Account', ''],
@@ -2492,6 +2557,7 @@ const AUTH_TEXT = {
   apple:       ['TFLIX on Apple devices', "There's no TFLIX app for iPhone, iPad or Mac, but you can add the website to your Home Screen or Dock and open it like an app. The servers' pop-ups and ads still show there, as in the browser, so we recommend blocking them as shown below."],
   'add-email': ['Add email', "Use it to recover your password. Once you confirm it, you'll sign in with your email instead of your username."],
   password:    ['Change password', 'Enter your current password, then the new one.'],
+  'tv-off':    ['Turn off TV Mode?', "The remote's arrows and OK will no longer control the video player: no pausing, skipping or using its buttons. You can turn it back on in the profile menu."],
   delete:      ['Delete account?', "This permanently deletes your account and My List. It can't be undone."],
 };
 let authBackTo = null;   // view the top-left Back returns to, if any
@@ -2561,6 +2627,7 @@ function showAuth(view, mode = authMode) {
 function closeAuth() {
   if (!authIsOpen()) return;
   $('auth-backdrop').classList.remove('open');
+  document.querySelectorAll('.update-pop.hold').forEach(p => p.classList.remove('hold'));
   authView = null;
   pendingMerge = null;
   $('auth-dialog').querySelectorAll('input[type=password]').forEach(i => { i.value = ''; });
@@ -2955,8 +3022,8 @@ $('cal-day').addEventListener('click', e => {
   if (importResult?.askSignIn) showAuth('moved');
   renderMyList();
   renderAccount();   // guest menu until Firebase reports a signed-in user
-  // The sign-up card comes after the app-update check, so it can wait its turn
-  Promise.resolve(inApp && checkAppUpdate()).catch(() => {}).then(() => setTimeout(maybeShowSignupPop, 3000));
+  // The other cards come after the app-update check, so they can wait their turn
+  Promise.resolve(inApp && checkAppUpdate()).catch(() => {}).then(() => setTimeout(startPopTurns, 3000));
   if (localStorage.getItem(SIGNED_IN_KEY)) ensureFirebase().catch(err => console.warn('Account restore failed', err));
   loadGenres();
   await loadHero();
