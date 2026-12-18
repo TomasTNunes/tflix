@@ -50,8 +50,9 @@
   </screenshots>
 
   <releases>
-    <release version="1.3.2" date="2026-12-17">
+    <release version="1.3.2" date="2026-12-18">
       <description>
+        <p>With TV Mode on, a remote or the keyboard can use the video players' own buttons: the arrows move between them, Enter presses them or pauses, Backspace closes a menu, leaves fullscreen and then the player, and holding Enter gives a cursor.</p>
         <p>With Lite Version on, the video players' animations are turned off too, for slow devices such as a Raspberry Pi.</p>
       </description>
     </release>
